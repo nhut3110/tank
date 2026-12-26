@@ -378,6 +378,11 @@ footer {
   color: #d7e4e5;
   min-height: 38px;
 }
+#returnRoom {
+  font-size: clamp(14px, 2.3vh, 18px);
+  min-height: 36px;
+  padding: 0 15px;
+}
 footer span {
   font-size: 11px;
   color: #d0dcdd;

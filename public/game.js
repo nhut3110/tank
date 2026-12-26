@@ -420,7 +420,8 @@ function config(online) {
     hide,
     true,
   )
-  let previewKey = ''
+  let previewKey = '',
+    previewTimer
   function drawPreviews() {
     const seed = normalizeSeed($('seedInput')?.value || '')
     const k = cfg.mode + '|' + seed
@@ -461,7 +462,10 @@ function config(online) {
   $('seedInput').oninput = () => {
     $('seedInput').value = normalizeSeed($('seedInput').value)
     cfg.seed = $('seedInput').value
-    drawPreviews()
+    clearTimeout(previewTimer)
+    previewTimer = setTimeout(() => {
+      if (view === 'config') drawPreviews()
+    }, 140)
   }
   bind('rollSeed', () => {
     cfg.seed = randomSeed()
@@ -699,11 +703,134 @@ function startLoop() {
   raf = requestAnimationFrame(step)
 }
 
-function home(message = '') {
+// A reload restores just this tab. A recently closed tab can also be
+// reopened explicitly from the home screen, on the same browser profile.
+const returnKey = 'tank-return-v1'
+const grace = 60000
+let seat,
+  retryTimer,
+  returnTimer,
+  deadline = 0,
+  attempts = 0
+function readSeat(store) {
+  try {
+    const v = JSON.parse(window[store].getItem(returnKey))
+    if (
+      /^[A-Z2-9]{6}$/.test(v?.room) &&
+      typeof v.ticket === 'string' &&
+      v.ticket.length === 36
+    )
+      return v
+  } catch {}
+}
+function remember(store) {
+  try {
+    window[store].setItem(returnKey, JSON.stringify(seat))
+  } catch {}
+}
+function forget(replaced = false) {
+  for (const store of ['sessionStorage', 'localStorage']) {
+    if (replaced && store === 'localStorage') continue
+    try {
+      if (seat && readSeat(store)?.ticket === seat.ticket)
+        window[store].removeItem(returnKey)
+    } catch {}
+  }
+  seat = null
+}
+function offerReturn() {
+  const v = readSeat('localStorage')
+  const el = $('returnRoom')
+  clearTimeout(returnTimer)
+  el.hidden = !v || !v.until || v.until <= Date.now()
+  if (el.hidden) {
+    if (v?.until <= Date.now()) {
+      try {
+        localStorage.removeItem(returnKey)
+      } catch {}
+    }
+    return
+  }
+  el.textContent = 'Vào lại · ' + v.room
+  el.onclick = () => recover(v)
+  returnTimer = setTimeout(offerReturn, v.until - Date.now() + 10)
+}
+function saveReturn() {
+  if (!seat) return
+  seat.until ||= Date.now() + grace
+  remember('sessionStorage')
+  remember('localStorage')
+}
+function recover(v) {
+  seat = v
+  if (!seat) return
+  saveReturn()
+  deadline = seat.until
+  attempts = 0
+  reconnect()
+}
+function reconnect() {
+  clearTimeout(retryTimer)
+  if (!seat) return
+  if (Date.now() >= deadline) return home('Hết thời gian giữ chỗ.')
+  if (navigator.onLine) connect(seat.room, false, seat.ticket)
+  else {
+    modal('wait', 'Đang chờ mạng…', '<p>Phòng ' + seat.room + '</p>', () =>
+      home(),
+    )
+    retryTimer = setTimeout(reconnect, 1000)
+  }
+}
+function detach() {
+  stopLoop()
+  clearInterval(countdown)
+  sound.suspend(true)
+  resetInput()
+  clearTimeout(retryTimer)
+  token++
+  ws?.close()
+  ws = s = null
+  leaveWarmup()
+  $('countdown').hidden = true
+}
+function interrupted() {
+  detach()
+  if (!seat) return home('Mất kết nối với phòng.')
+  saveReturn()
+  deadline = seat.until
+  if (Date.now() >= deadline) return home('Hết thời gian giữ chỗ.')
+  modal('wait', 'Đang kết nối lại…', '<p>Phòng ' + seat.room + '</p>', () =>
+    home(),
+  )
+  retryTimer = setTimeout(reconnect, Math.min(4000, 400 * 2 ** attempts++))
+}
+window.addEventListener('offline', () => {
+  if (seat && ws) interrupted()
+})
+window.addEventListener('online', () => {
+  if (seat && !ws && view === 'wait') reconnect()
+})
+window.addEventListener('pagehide', () => {
+  if (!seat) return
+  saveReturn()
+  detach()
+})
+window.addEventListener('pageshow', (event) => {
+  if (event.persisted && seat) recover(seat)
+})
+window.addEventListener('storage', (event) => {
+  if (event.key === returnKey) offerReturn()
+})
+
+function home(message = '', replaced = false) {
+  clearTimeout(retryTimer)
+  if (ws?.readyState === 1 && seat) ws.send('leave')
+  forget(replaced)
+  offerReturn()
   sound.setScene(-1)
   stopLoop()
   token++
-  ws?.close()
+  ws?.close(4000)
   local = ws = s = null
   code = ''
   lastDelayNum = 0
@@ -720,35 +847,67 @@ function home(message = '') {
   if (message) toast(message)
 }
 
-function connect(room, create = false) {
+function connect(room, create = false, ticket = '') {
   if (!navigator.onLine) {
     home('Đang ngoại tuyến. Bạn vẫn có thể chơi đơn.')
     return
   }
   code = room
-  modal('wait', 'Đang kết nối…', '<p>Phòng ' + room + '</p>', () => home())
+  modal(
+    'wait',
+    ticket ? 'Đang vào lại…' : 'Đang kết nối…',
+    '<p>Phòng ' + room + '</p>',
+    () => home(),
+  )
   const self = ++token
   ws = new WebSocket(
     origin.replace(/^http/, 'ws') +
       '/room/' +
       room +
-      (create ? '?create=1' : ''),
+      (ticket ? '?resume=1' : create ? '?create=1&recover=1' : '?recover=1'),
   )
-  const timeout = setTimeout(() => {
-    if (self === token && !s) home('Không kết nối được máy chủ.')
-  }, 12000)
+  if (ticket)
+    ws.onopen = () => {
+      if (self === token) ws.send(ticket)
+    }
+  const timeout = setTimeout(
+    () => {
+      if (self !== token || s) return
+      if (seat) interrupted()
+      else home('Không kết nối được máy chủ.')
+    },
+    ticket ? Math.min(7000, Math.max(1, deadline - Date.now())) : 12000,
+  )
   ws.onmessage = (e) => {
     if (self !== token) return
     const state = JSON.parse(e.data)
     if (state.id != null) {
+      if (ticket && !state.ticket) return home('Máy chủ chưa hỗ trợ vào lại.')
       id = state.id
-      send({ cmd: 'name', name: cfg.name })
-      if (create) options()
+      if (state.ticket) {
+        forget()
+        seat = { room, ticket: state.ticket }
+        remember('sessionStorage')
+        attempts = 0
+        if (ticket) sound.visibility(document.hidden || portrait.matches)
+        offerReturn()
+      }
+      if (!ticket) {
+        send({ cmd: 'name', name: cfg.name })
+        if (create) options()
+      }
       return
     }
     clearTimeout(timeout)
     const old = s
     state.walls ??= old?.walls
+    if (state.wallEdits)
+      for (const [x, y, h] of state.wallEdits) {
+        const i = state.walls.findIndex((w) => w.x === x && w.y === y)
+        if (i < 0) continue
+        if (h) state.walls[i].h = h
+        else state.walls.splice(i, 1)
+      }
     if (state.mode === 2 && !state.warmup) state.bushes ??= old?.bushes
     s = state
     if (!s.run && !s.end) {
@@ -761,7 +920,7 @@ function connect(room, create = false) {
       updateHUD()
       return
     }
-    if (!old?.run && s.run) {
+    if ((!old?.run && s.run) || (!old && s.end)) {
       play()
     }
     if (old?.host !== s.host && (s.pause || s.end)) view = ''
@@ -773,8 +932,11 @@ function connect(room, create = false) {
   ws.onclose = (e) => {
     clearTimeout(timeout)
     if (self !== token) return
+    if (seat && e.code < 4000) return interrupted()
     home(
       {
+        4007: 'Chỗ của bạn đã hết hạn.',
+        4008: 'Bạn đã vào lại từ tab khác.',
         4001: 'Phòng đã đầy.',
         4006: 'Trận Battle Royale đã bắt đầu.',
         4002: 'Không tìm thấy phòng hoặc mã đã hết hạn.',
@@ -782,6 +944,7 @@ function connect(room, create = false) {
         4004: 'Mã phòng vừa được sử dụng. Hãy tạo lại.',
         4005: 'Phòng đã được dọn sau 10 phút.',
       }[e.code] || 'Mất kết nối với phòng.',
+      e.code === 4008,
     )
   }
 }
@@ -847,15 +1010,13 @@ function enterWarmup() {
     s.mode,
     s.host,
     s.map,
-    ...s.players.flatMap((p) => [p.id, p.name, p.kind, p.practice]),
+    ...s.players.flatMap((p) => [p.id, p.name, p.kind, p.practice, p.away]),
   ].join('|')
   if (rosterKey === key) return
   rosterKey = key
   $('hudTank').style.backgroundPosition = spritePosition(br ? me.kind : 0)
-  setText(
-    $('warmupInfo'),
-    'Phòng chờ · ' + s.players.length + '/' + (br ? 10 : 4),
-  )
+  const online = s.players.filter((p) => !p.away).length
+  setText($('warmupInfo'), 'Phòng chờ · ' + online + '/' + (br ? 10 : 4))
   $('team').innerHTML =
     '<small>' +
     modes[s.mode] +
@@ -873,13 +1034,13 @@ function enterWarmup() {
           '</span>' +
           (p.id === s.host ? icon('crown') : '') +
           '<small>' +
-          (p.practice || 0) +
+          (p.away ? 'Mất mạng' : p.practice || 0) +
           '</small></div>',
       )
       .join('')
   $('garage').hidden = !br
   $('start').hidden = !host
-  $('start').disabled = br && s.players.length < 2
+  $('start').disabled = br && online < 2
   setText($('startLabel'), $('start').disabled ? 'Chờ thêm 1 người' : 'Bắt đầu')
   setText($('kills'), me.practice || 0)
 }
@@ -1581,7 +1742,12 @@ onresize = () => {
   if (s && loaded && !rotate.open) draw(c, s, id, cfg.fx, cfg.zoom)
 }
 const room = new URLSearchParams(location.search).get('room')?.toUpperCase()
-if (room) {
+const savedSeat = readSeat('sessionStorage')
+offerReturn()
+if (savedSeat && (!room || room === savedSeat.room)) {
+  history.replaceState(null, '', '/')
+  recover(savedSeat)
+} else if (room) {
   history.replaceState(null, '', '/')
   entry(/^[A-Z2-9]{6}$/.test(room) ? room : '')
 }

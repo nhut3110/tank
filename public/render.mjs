@@ -1,6 +1,6 @@
 import { landscape, fleet, ARENA_W, ARENA_H } from './royale.mjs'
 import { terrain } from './core.mjs'
-import { biome, BR_CENTER } from './world.mjs'
+import { biome, BR_CENTER, makeRng } from './world.mjs'
 
 const load = (name) => {
   const i = new Image()
@@ -9,6 +9,7 @@ const load = (name) => {
 }
 const grounds = ['pine', 'mesa', 'ice'].map(load),
   armor = load('vehicles'),
+  outposts = load('outposts'),
   props = load('objects')
 const tau = Math.PI * 2,
   X = 64,
@@ -142,7 +143,7 @@ function prepareUnits() {
 }
 
 export const ready = Promise.all(
-  [props, armor, ...grounds].map((i) => i.decode()),
+  [outposts, props, armor, ...grounds].map((i) => i.decode()),
 ).then(prepareUnits)
 
 function circle(g, x, y, r, fill, stroke, line = 1) {
@@ -392,6 +393,7 @@ function lakes(g, s) {
 
 function prop(g, w, m) {
   if (w.t === 'water') return
+  if (w.t === 'building') return facility(g, w)
   const x = w.x * X + 32,
     y = w.y * Y + 28
   const noise = Math.sin(x * 11 + y * 17)
@@ -457,23 +459,148 @@ function bush(g, b, m) {
   }
 }
 
-function ground(g, s, w, h) {
+// Continue the same terrain into a hand-dressed, shaded perimeter. No reflected
+// copies of roads, trees or cliffs. The nearest row marks the collision line.
+function outskirts(g, base, w, h, rng) {
+  const palette = [
+    [6, 7, 6, 5, 4],
+    [9, 9, 8, 9],
+    [10, 11, 10, 10],
+  ][base]
+  for (const [x, y, n, dx, dy] of [
+    [0, 0, w, 0, -1],
+    [w, 0, h, 1, 0],
+    [0, h, w, 0, 1],
+    [0, 0, h, -1, 0],
+  ]) {
+    for (let row = 1; row >= 0; row--) {
+      for (let i = -42; i < n + 65; i += 29 + rng() * 27) {
+        const size = (row ? 110 : 76) + rng() * 52
+        const d = (row ? 106 : 43) + rng() * 24
+        const px = x + Math.abs(dy) * i + dx * d,
+          py = y + Math.abs(dx) * i + dy * d
+        const sprite = palette[Math.floor(rng() * palette.length)]
+        shadow(g, px, py, size * 0.73, size * 0.58)
+        asset(g, sprite, px, py, size, size * 0.93, (rng() - 0.5) * 0.88)
+      }
+    }
+  }
+}
+function facility(g, w) {
+  if (w.art == null) return
+  const x = (w.x + 1) * X,
+    y = (w.y + 1) * Y
+  const n = w.art
+  const u = outposts.width / 3
+  shadow(g, x + 4, y + 7, 109, 80)
+  // Set the base precisely on the 2x2 footprint. The antenna and flag can
+  // overhang the roof to the north without covering the road below.
+  const tall = n === 0 || n === 6
+  const width = n === 6 ? 182 : n === 0 ? 168 : 153,
+    height = tall ? 146 : 137
+  g.drawImage(
+    outposts,
+    (n % 3) * u + 3,
+    Math.floor(n / 3) * u + 3,
+    u - 6,
+    u - 6,
+    x - width / 2,
+    y + 65 - height,
+    width,
+    height,
+  )
+}
+
+function serviceYards(g, s, base, rng) {
+  const sites = s.walls.filter((w) => w.art != null)
+  g.save()
+  g.lineCap = 'round'
+  // A short pair of worn track prints joins neighboring facilities.
+  for (const site of sites) {
+    let dest,
+      best = 14 * 14
+    for (const other of sites) {
+      if (other.x <= site.x) continue
+      const d = (site.x - other.x) ** 2 + (site.y - other.y) ** 2
+      if (d < best) {
+        best = d
+        dest = other
+      }
+    }
+    if (!dest) continue
+    const x = (site.x + 1) * X,
+      y = (site.y + 1) * Y,
+      tx = (dest.x + 1) * X,
+      ty = (dest.y + 1) * Y
+    const a = Math.atan2(ty - y, tx - x)
+    const bend = (rng() - 0.5) * 190
+    const track = (shift, weight, color) => {
+      const dx = -Math.sin(a) * shift,
+        dy = Math.cos(a) * shift
+      g.beginPath()
+      g.moveTo(x + dx, y + dy)
+      g.bezierCurveTo(
+        x + (tx - x) * 0.3 + dx,
+        y + bend + dy,
+        x + (tx - x) * 0.7 + dx,
+        ty - bend + dy,
+        tx + dx,
+        ty + dy,
+      )
+      g.lineWidth = weight
+      g.strokeStyle = color
+      g.stroke()
+    }
+    track(0, 54, '#68442a19')
+    track(0, 48, base === 2 ? '#fffbff46' : '#f7c47b42')
+    for (const offset of [-14, 14]) {
+      track(offset, 9, '#613f2929')
+      g.setLineDash([2, 5])
+      track(offset, 8, '#42362732')
+      g.setLineDash([])
+    }
+  }
+  for (const site of sites) {
+    const x = (site.x + 1) * X,
+      y = (site.y + 1) * Y
+    g.save()
+    g.translate(x, y)
+    const grad = g.createRadialGradient(0, 0, 46, 0, 0, 151)
+    grad.addColorStop(0, '#3127218c')
+    grad.addColorStop(1, '#41231d00')
+    g.fillStyle = grad
+    g.fillRect(-152, -152, 304, 304)
+    g.fillStyle = '#39373580'
+    g.beginPath()
+    g.roundRect(-78, -63, 156, 137, 12)
+    g.fill()
+    for (let i = -1; i <= 1; i++) {
+      for (let j = -1; j <= 1; j++) {
+        g.fillStyle = ['#ada4909e', '#979180a6', '#b0aca497'][
+          Math.floor(rng() * 3)
+        ]
+        g.fillRect(i * 51 - 25, j * 44 - 17, 49, 42)
+      }
+    }
+    g.fillStyle = '#fff1bcab'
+    for (const side of [-1, 1]) {
+      g.fillRect(side * 71 - 2, 43, 4, 22)
+      g.fillRect(side * 62 - 11, 62, 22, 3)
+    }
+    g.restore()
+  }
+  g.restore()
+}
+
+function ground(g, s, w, h, thumbnail = false) {
   const m = s.map,
     env = biome(m),
     base = env.baseGround
-  const edgeX = w > W ? 104 : 49,
-    edgeY = h > H ? 120 : 59
-  for (const dx of [-1, 0, 1])
-    for (const dy of [-1, 0, 1]) {
-      g.save()
-      g.translate(
-        dx > 0 ? 2 * (w + edgeX) : dx < 0 ? -2 * edgeX : 0,
-        dy > 0 ? 2 * (h + edgeY) : dy < 0 ? -2 * edgeY : 0,
-      )
-      g.scale(dx ? -1 : 1, dy ? -1 : 1)
-      g.drawImage(grounds[base], -edgeX, -edgeY, w + edgeX * 2, h + edgeY * 2)
-      g.restore()
-    }
+  const rng = makeRng('terrain:' + m + ':' + s.seed)
+  const edgeY = w > W ? 198 : margin
+  g.drawImage(grounds[base], -margin, -edgeY, w + 2 * margin, h + 2 * edgeY)
+  if (w > W) serviceYards(g, s, base, rng)
+  if (!thumbnail) outskirts(g, base, w, h, rng)
   // Biome color grading baked once into the static ground cache (zero per-frame cost!).
   if (m === 3) {
     g.fillStyle = '#07182ba8'
@@ -498,7 +625,7 @@ function ground(g, s, w, h) {
       y + dy * margin,
     )
     tint.addColorStop(0, '#05101300')
-    tint.addColorStop(0.33, '#0510136b')
+    tint.addColorStop(0.36, '#06151d7d')
     tint.addColorStop(1, '#051013')
     g.fillStyle = tint
     g.fillRect(-margin, -margin, w + margin * 2, h + margin * 2)
@@ -547,6 +674,7 @@ export function preview(canvas, map, mode, seed = '') {
     h = br ? BH : H
   const s = {
     map,
+    seed,
     ...(br
       ? landscape(map, seed)
       : { walls: terrain(map, mode, seed), base: mode ? null : { h: 8 } }),
@@ -558,7 +686,7 @@ export function preview(canvas, map, mode, seed = '') {
   ox = oy = 0
   width = w
   height = h
-  ground(ctx, s, w, h)
+  ground(ctx, s, w, h, true)
   structures(ctx, s)
   if (biome(map).night) {
     ctx.fillStyle = '#030a186e'
@@ -1191,8 +1319,11 @@ function radar(s, id, mini, now) {
   const z = mini.width / ARENA_W
   g.setTransform(z, 0, 0, z, 0, 0)
   g.drawImage(miniBg, 0, 0, ARENA_W, ARENA_H)
-  g.fillStyle = '#081a26a6'
+  g.fillStyle = '#081a268f'
   g.fillRect(0, 0, ARENA_W, ARENA_H)
+  g.fillStyle = '#f2b967a6'
+  for (const wall of s.walls)
+    if (wall.t === 'brick') g.fillRect(wall.x, wall.y, 1, 1)
   const zx = s.zoneX ?? BR_CENTER.x,
     zy = s.zoneY ?? BR_CENTER.y
   circle(g, zx, zy, s.radius, null, '#96fff9', 0.45)

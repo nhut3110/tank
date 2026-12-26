@@ -686,7 +686,7 @@ export function tick(r) {
     t.vx = t.x - old.x
     t.vy = t.y - old.y
     if (k.a != null) t.a = k.a
-    if (t.c <= 0) fire(s, t)
+    if (!t.away && t.c <= 0) fire(s, t)
     s.drops = s.drops.filter((d) => {
       if (dist(t, d) > 0.78) return true
       if (d.type === 0) t.h = Math.min(t.max, t.h + 3)
@@ -776,6 +776,10 @@ export function tick(r) {
     s.expires = r.expires
   }
 }
+// Preserve membership order while delegating controls to a connected host.
+function activeIds(r) {
+  return [...r.clients.keys()].filter((id) => !r.clients.get(id).until)
+}
 export function join(r, ws, nick) {
   if (r.s?.mode === 2 && r.s.run) return ws.close(4006, 'Started')
   const id = (
@@ -798,7 +802,8 @@ export function join(r, ws, nick) {
     if (r.s.warmup) preparePilot(r, p)
     r.s.players.push(p)
   }
-  ws.send(JSON.stringify({ id }))
+  ws.id = id
+  ws.send(JSON.stringify({ id, ticket: ws.ticket }))
   ws.receive = (data) => {
     try {
       let k = JSON.parse(data),
@@ -841,14 +846,15 @@ export function join(r, ws, nick) {
           }
           if (k.cmd === 'skill' || k.cmd === 'card') command(s, p, k)
         }
-        if (id !== r.clients.keys().next().value) return
+        const online = activeIds(r)
+        if (id !== online[0]) return
         if (k.cmd === 'config' && !s.run && !s.end && r.clients.size === 1)
           reset(r, k)
         if (k.cmd === 'lobby' && s.end && s.mode === 2) reset(r, s)
         if (k.cmd === 'pause' && s.run && !s.pick)
           s.pause = typeof k.value === 'boolean' ? k.value : !s.pause
         if (k.cmd === 'start' && !s.run) {
-          if (s.mode === 2 && (s.end || s.players.length < 2)) return
+          if (s.mode === 2 && (s.end || online.length < 2)) return
           reset(r, s, true)
           r.s.run = true
           r.s.warmup = false
@@ -887,8 +893,10 @@ export function join(r, ws, nick) {
   }
 }
 export function frame(r) {
+  for (const p of r.s.players)
+    p.away = r.clients.get(p.id)?.until ? true : undefined
   tick(r)
-  r.s.host = r.clients.keys().next().value
+  r.s.host = activeIds(r)[0]
   if (r.s.mode === 2 && (r.s.run || r.s.end)) return broadcast(r)
   // Send terrain only on join, destruction, damage or round reset.
   const { walls, ...dynamic } = r.s

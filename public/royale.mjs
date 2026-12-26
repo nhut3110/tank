@@ -123,6 +123,42 @@ export function landscape(map, seed = '') {
 
 const key = (x, y) => Math.floor(x) + BR_W * Math.floor(y)
 
+// Rank open cells by room to maneuver and nearby hard cover. Shun
+// unobstructed shots between drop points, especially in a full room.
+function landingCost(grid, x, y, players) {
+  let exits = 0,
+    cover = 0
+  for (const d of [1, -1, BR_W, -BR_W]) {
+    const k = key(x, y)
+    if (!grid.has(k + d)) exits++
+    for (let i = 1; i <= 3; i++) {
+      const w = grid.get(k + d * i)
+      if (w && w.t !== 'water') {
+        cover++
+        break
+      }
+    }
+  }
+  let penalty = exits < 3 ? 9 : exits === 3 ? 0.9 : 0
+  if (!cover) penalty += 2.5
+  for (const p of players) {
+    const len = Math.hypot(p.x - x, p.y - y)
+    if (len > 16) continue
+    let clear = true
+    for (let t = 0.25; t < len; t += 0.25) {
+      const w = grid.get(
+        key(x + ((p.x - x) * t) / len, y + ((p.y - y) * t) / len),
+      )
+      if (w && w.t !== 'water') {
+        clear = false
+        break
+      }
+    }
+    if (clear) penalty += 6
+  }
+  return penalty
+}
+
 export function startBR(r) {
   const s = r.s
   const seed = s.seed || 'ROYALE'
@@ -149,6 +185,24 @@ export function startBR(r) {
     flarePos: null,
   })
   r.grid = new Map(s.walls.map((w) => [key(w.x, w.y), w]))
+  // End the last contraction on reachable ground rather than inside a bunker.
+  let nearest = Infinity
+  for (let y = 2; y < BR_H - 2; y++)
+    for (let x = 2; x < BR_W - 2; x++) {
+      const k = key(x, y)
+      if (
+        r.grid.has(k) ||
+        [1, -1, BR_W, -BR_W].filter((d) => !r.grid.has(k + d)).length < 3
+      )
+        continue
+      const d = (x + 0.5 - targetX) ** 2 + (y + 0.5 - targetY) ** 2
+      if (d < nearest) {
+        s.targetX = x + 0.5
+        s.targetY = y + 0.5
+        nearest = d
+      }
+    }
+  r.wallEdits = []
   const hpScale = (s.hp || 5) / 5
   const offset = Math.random() * Math.PI * 2
   s.players.forEach((p, i) => {
@@ -156,20 +210,23 @@ export function startBR(r) {
       unit = fleet[p.kind]
     const tx = BR_CENTER.x + 20 * Math.cos(a),
       ty = BR_CENTER.y + 13 * Math.sin(a)
+    const landed = s.players.slice(0, i)
     let x = BR_CENTER.x,
       y = BR_CENTER.y,
       best = Infinity
     for (let row = 1; row < BR_H - 1; row++)
       for (let col = 1; col < BR_W - 1; col++) {
         const v = { x: col + 0.5, y: row + 0.5 }
-        const cost = Math.hypot(v.x - tx, v.y - ty)
+        let cost = Math.hypot(v.x - tx, v.y - ty)
         if (
           cost >= best ||
           r.grid.has(key(v.x, v.y)) ||
           s.bushes.some((b) => dist(b, v) < 1.55) ||
-          s.players.slice(0, i).some((o) => dist(o, v) < 5)
+          landed.some((o) => dist(o, v) < 5)
         )
           continue
+        cost += landingCost(r.grid, v.x, v.y, landed)
+        if (cost >= best) continue
         x = v.x
         y = v.y
         best = cost
@@ -476,12 +533,24 @@ export function stepBR(r, ttl) {
         (p.slow ? 0.65 : 1)
       const x = p.x + Math.cos(p.b) * v,
         y = p.y + Math.sin(p.b) * v
-      if (free(x, p.y)) p.x = x
-      if (free(p.x, y)) p.y = y
+      // Guide a single-axis turn into narrow lanes. Check both the slide
+      // and the intended entry so this never cuts across a blocked corner.
+      const towardLane = (t) =>
+        t + Math.max(-v, Math.min(v, Math.floor(t) + 0.5 - t))
+      if (!k.y && !free(x, p.y) && free(x, Math.floor(p.y) + 0.5)) {
+        const ay = towardLane(p.y)
+        if (free(p.x, ay)) p.y = ay
+      } else if (!k.x && !free(p.x, y) && free(Math.floor(p.x) + 0.5, y)) {
+        const ax = towardLane(p.x)
+        if (free(ax, p.y)) p.x = ax
+      } else {
+        if (free(x, p.y)) p.x = x
+        if (free(p.x, y)) p.y = y
+      }
     }
     p.hidden =
       !p.marked && (!!p.veil || s.bushes.some((b) => dist(b, p) < 1.24))
-    if (--p.c <= 0) {
+    if (!p.away && --p.c <= 0) {
       shoot(s, p, u.dmg, (p.kind === 2 ? 0.44 : 0.37) * (p.scan ? 1.25 : 1))
       p.c = Math.round(u.reload * (p.haste ? 0.71 : 1) * (p.jam ? 1.45 : 1))
     }
@@ -504,7 +573,9 @@ export function stepBR(r, ttl) {
       if (w && w.t !== 'water') {
         if (w.t === 'brick') {
           r.revision++
-          if (!--w.h) {
+          w.h--
+          r.wallEdits.push([w.x, w.y, w.h])
+          if (!w.h) {
             r.grid.delete(key(b.x, b.y))
             s.walls.splice(s.walls.indexOf(w), 1)
           }
@@ -608,7 +679,15 @@ export function broadcast(r) {
     )
     const packet = { ...s, players, shots }
     if (ws.revision !== r.revision) {
-      Object.assign(packet, { walls, bushes })
+      // One reliable, ordered delta per tick instead of serializing the
+      // entire map for every bullet. A skipped frame forces a full snapshot.
+      if (
+        ws.ticket &&
+        r.wallEdits?.length &&
+        ws.revision === r.revision - r.wallEdits.length
+      )
+        packet.wallEdits = r.wallEdits
+      else Object.assign(packet, { walls, bushes })
       ws.revision = r.revision
     }
     ws.send(
@@ -619,4 +698,5 @@ export function broadcast(r) {
       ),
     )
   }
+  r.wallEdits = []
 }

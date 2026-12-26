@@ -1,4 +1,4 @@
-const VERSION = 'tank-front-06-1'
+const VERSION = 'tank-front-07-0'
 const files = [
   '/',
   '/game.js',
@@ -33,6 +33,7 @@ const files = [
   '/mesa.webp',
   '/ice.webp',
   '/objects.webp',
+  '/outposts.webp',
   '/vehicles.webp',
   '/font.css',
   '/qrcode.mjs',

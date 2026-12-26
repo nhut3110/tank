@@ -271,98 +271,330 @@ export function generateSoloTerrain(map, mode, seed) {
   return walls
 }
 
-// Seeded procedural map for Battle Royale (52x34), 180-degree rotationally symmetric.
+// Each 8x8 plan has several entrances. Digits occupy a 2x2 footprint.
+// # breaching wall, + steel, ^ grove, o boulder, ~ liquid.
+const districts = [
+  // Relay station, exposed center and flanking fire steps.
+  [
+    '.##+....',
+    '.......o',
+    '..0...##',
+    '.......+',
+    '........',
+    '+#..##..',
+    '.....o..',
+    '...^..^.',
+  ],
+  // Motor pool with two hangars separated by a service alley.
+  [
+    '...##+..',
+    '.1...4..',
+    '........',
+    '........',
+    '+#....#+',
+    '...oo...',
+    '........',
+    '.##..+..',
+  ],
+  // Field hospital and a staggered set of trenches.
+  [
+    '..^..^^.',
+    '+.......',
+    '#..2....',
+    '......##',
+    '........',
+    '.##+..o.',
+    '......^.',
+    '..o.....',
+  ],
+  // Fuel yard. Fire across the channel, push around either end.
+  [
+    '..#+....',
+    '......3.',
+    '.~~.....',
+    '.~~~....',
+    '..~~..+#',
+    '........',
+    'o..##...',
+    'o.....^.',
+  ],
+  // Supply depot with a breakable shortcut.
+  [
+    '.+...##.',
+    '.#......',
+    '....4..+',
+    '.......#',
+    '..##....',
+    '.o......',
+    '.o...##.',
+    '....+...',
+  ],
+  // Strongpoint with two open corners and a central bunker.
+  [
+    '..+##...',
+    '..#...o.',
+    '......^.',
+    '...5....',
+    '........',
+    '.^....#.',
+    '.o...#+.',
+    '...#....',
+  ],
+  // Picket and a rocky switchback.
+  [
+    '....^...',
+    '.6..oo..',
+    '.....o..',
+    '.......+',
+    '.#+....#',
+    '....##..',
+    'o.......',
+    '.^....^.',
+  ],
+  // Power plant. Two firing angles from the substation.
+  [
+    'o.....##',
+    '...7....',
+    '.......+',
+    '.#...#..',
+    '.+......',
+    '....8...',
+    '........',
+    '^^....#.',
+  ],
+  // Ruined village with a diagonal street.
+  [
+    '...#.o..',
+    '.8...^..',
+    '.......#',
+    '....#..+',
+    '..#.....',
+    '.....6..',
+    '.#......',
+    '.+..o...',
+  ],
+  // Woodland pass.
+  [
+    '..oo....',
+    '..^..#+.',
+    '.^......',
+    '.......^',
+    '..~~..oo',
+    '..~~~...',
+    '+.......',
+    '#....^^.',
+  ],
+  // Flooded quarry with a two-tile crossing.
+  [
+    '...~~..o',
+    '.o.~~~..',
+    '.o..~...',
+    '.......#',
+    '..+....+',
+    '..#..~~.',
+    '.....~~.',
+    '^...o...',
+  ],
+  // Checkpoint with removable gates.
+  [
+    '.o....+.',
+    '...##.#.',
+    '.^....#.',
+    '........',
+    '#...+...',
+    '+...#.^.',
+    '..o...o.',
+    '..^.....',
+  ],
+]
+
 export function generateBRLandscape(map, seed) {
   const rng = makeRng((seed || 'ROYALE') + ':BR:' + map)
-  const used = new Set()
-  const walls = []
-  const bushes = []
-  const key = (x, y) => y * BR_W + x
-  const legal = (x, y) => {
-    if (x < 2 || x >= BR_W - 2 || y < 2 || y >= BR_H - 2) return false
-    // Keep exact center slightly open for dramatic final circles
-    if (Math.hypot(x + 0.5 - BR_CENTER.x, y + 0.5 - BR_CENTER.y) < 3.2)
-      return false
-    return !used.has(key(x, y))
-  }
-  const putRot = (x, y, t) => {
-    const rx = BR_W - 1 - x,
-      ry = BR_H - 1 - y
-    if (!legal(x, y) || ((rx !== x || ry !== y) && !legal(rx, ry))) return false
-    const h = t === 'brick' ? 3 : 99
-    used.add(key(x, y))
-    walls.push({ x, y, t, h })
-    if (rx !== x || ry !== y) {
-      used.add(key(rx, ry))
-      walls.push({ x: rx, y: ry, t, h })
+  const roll = (n) => Math.floor(rng() * n)
+  const shuffle = (values) => {
+    for (let i = values.length - 1; i > 0; i--) {
+      const j = roll(i + 1)
+      ;[values[i], values[j]] = [values[j], values[i]]
     }
+    return values
+  }
+  const W = BR_W,
+    H = BR_H,
+    cells = Array(W * H),
+    bushes = []
+  const arid = map === 1 || map === 5
+  const types = {
+    '+': 'steel',
+    '#': 'brick',
+    o: 'rock',
+    '^': arid ? 'rock' : 'tree',
+    '~': map === 1 ? 'rock' : 'water',
+  }
+  function put(x, y, t) {
+    const w = { x, y, t, h: t === 'brick' ? 3 : 99 }
+    cells[y * W + x] = w
+    return w
+  }
+  // Deal the landmarks without replacement. The center is always contested.
+  const plans = shuffle([
+    ...districts.keys(),
+    roll(9),
+    roll(9),
+    map === 2 || map === 4 ? 10 : roll(9),
+  ])
+  const focal = plans.findIndex((id) => id === 5 || id === 0 || id === 7)
+  ;[plans[7], plans[focal]] = [plans[focal], plans[7]]
+  const sites = []
+  for (let i = 0; i < plans.length; i++) {
+    const plan = districts[plans[i]],
+      col = i % 5,
+      row = Math.floor(i / 5)
+    const left = 1 + col * 10 + (col >= 3 ? 1 : 0) + roll(2)
+    const top = 1 + row * 11 + roll(3)
+    const turns = roll(4),
+      flip = roll(2)
+    function point(x, y, size = 1) {
+      if (flip) x = 8 - size - x
+      for (let n = 0; n < turns; n++) [x, y] = [8 - size - y, x]
+      return [left + x, top + y]
+    }
+    for (let y = 0; y < 8; y++)
+      for (let x = 0; x < 8; x++) {
+        const c = plan[y][x]
+        if (c === '.') continue
+        if (types[c]) put(...point(x, y), types[c])
+        else {
+          const [a, b] = point(x, y, 2)
+          for (let dy = 0; dy < 2; dy++)
+            for (let dx = 0; dx < 2; dx++) put(a + dx, b + dy, 'building')
+          cells[b * W + a].art = Number(c)
+        }
+      }
+    sites.push([left + 4, top + 4])
+  }
+
+  // Break long sight lines in open ground first. Leave continuous space for
+  // rotation along the perimeter and keep the entrances of the plans usable.
+  const offsets = [1, -1, W, -W]
+  const candidates = []
+  for (let y = 1; y < H - 1; y++)
+    for (let x = 1; x < W - 1; x++) {
+      const k = y * W + x
+      if (cells[k]) continue
+      let space = 0
+      for (let j = -2; j <= 2; j++)
+        for (let i = -2; i <= 2; i++) if (!cells[k + i + j * W]) space++
+      candidates.push([k, space + rng() * 5])
+    }
+  candidates.sort((a, b) => b[1] - a[1])
+  let groups = 0
+  for (const [k] of candidates) {
+    if (cells[k] || offsets.some((d) => cells[k + d])) continue
+    const x = k % W,
+      y = Math.floor(k / W)
+    if (x === 1 || x === W - 2 || y === 1 || y === H - 2) {
+      if (rng() < 0.55) continue
+    }
+    const axis = offsets[roll(4)],
+      side = Math.abs(axis) === 1 ? W : 1
+    const shape = roll(3)
+    const group =
+      shape === 0 ? [0, axis] : shape === 1 ? [0, axis, side] : [0, axis, -axis]
+    if (
+      group.some((d) => {
+        const a = k + d
+        return (
+          a % W < 1 ||
+          a % W >= W - 1 ||
+          a < W ||
+          a >= W * (H - 1) ||
+          offsets.some((t) => cells[a + t])
+        )
+      })
+    )
+      continue
+    const field = rng() < 0.58
+    group.forEach((d, j) => {
+      const a = k + d
+      const type = field
+        ? !arid && rng() < 0.58
+          ? 'tree'
+          : 'rock'
+        : j === 0 && rng() < 0.5
+          ? 'steel'
+          : 'brick'
+      put(a % W, Math.floor(a / W), type)
+    })
+    if (++groups === 46) break
+  }
+
+  // Remove tight dead ends and carve through incidental enclosed pockets.
+  // Whole buildings are immutable. All tanks fit through one clear tile.
+  const open = new Uint8Array(W * H),
+    queue = new Int32Array(W * H)
+  const neighbours = (k) =>
+    offsets.filter(
+      (d) =>
+        k + d >= 0 &&
+        k + d < cells.length &&
+        (d !== 1 || k % W !== W - 1) &&
+        (d !== -1 || k % W !== 0),
+    )
+  function carve(k) {
+    const near = neighbours(k).filter(
+      (d) => cells[k + d] && cells[k + d].t !== 'building',
+    )
+    if (!near.length) return false
+    const d = near.find((d) => open[k + d + d]) ?? near[0]
+    cells[k + d] = undefined
     return true
   }
-
-  // Organic lakes / ice inlets / swamp pools / lava pools (except Red Mesa)
-  if (map !== 1) {
-    const lakeCount = map === 2 || map === 4 ? 3 : 2
-    for (let l = 0; l < lakeCount; l++) {
-      let cx = 6 + Math.floor(rng() * (BR_W - 14))
-      let cy = 3 + Math.floor(rng() * (BR_H / 2 - 5))
-      const steps = 4 + Math.floor(rng() * 4)
-      for (let s = 0; s < steps; s++) {
-        putRot(cx, cy, 'water')
-        putRot(cx + 1, cy, 'water')
-        if (rng() < 0.7) putRot(cx, cy + 1, 'water')
-        cx += rng() < 0.65 ? 1 : -1
-        cy += rng() < 0.55 ? 1 : 0
-      }
+  let again
+  do {
+    open.fill(0)
+    open[0] = 1
+    queue[0] = 0
+    let head = 0,
+      tail = 1
+    while (head < tail) {
+      const k = queue[head++]
+      for (const d of neighbours(k))
+        if (!cells[k + d] && !open[k + d]) {
+          open[k + d] = 1
+          queue[tail++] = k + d
+        }
     }
-  }
-
-  // Rock ridges & tree groves
-  const isRocky = map === 1 || map === 5
-  const ridgeCount = isRocky ? 10 : 7
-  for (let r = 0; r < ridgeCount; r++) {
-    let cx = 3 + Math.floor(rng() * (BR_W - 7))
-    let cy = 2 + Math.floor(rng() * (BR_H / 2 - 3))
-    const len = 3 + Math.floor(rng() * 3)
-    const dir = rng() < 0.5 ? 1 : -1
-    for (let i = 0; i < len; i++) {
-      const t = isRocky ? 'rock' : rng() < 0.62 ? 'tree' : 'rock'
-      putRot(cx, cy, t)
-      if (rng() < 0.45) putRot(cx, cy + 1, 'rock')
-      cx += dir
-      if (rng() < 0.55) cy += 1
+    again = false
+    for (let k = W + 1; k < cells.length - W; k++) {
+      if (cells[k] || k % W === 0 || k % W === W - 1) continue
+      if (!open[k] || offsets.filter((d) => !cells[k + d]).length < 2)
+        if (carve(k)) again = true
     }
-  }
+  } while (again)
 
-  // Fortified brick outposts & steel pillars
-  for (let f = 0; f < 9; f++) {
-    const fx = 4 + Math.floor(rng() * (BR_W - 9))
-    const fy = 3 + Math.floor(rng() * (BR_H / 2 - 4))
-    const horiz = rng() < 0.6
-    const len = 2 + Math.floor(rng() * 2)
-    for (let i = 0; i < len; i++)
-      putRot(fx + (horiz ? i : 0), fy + (horiz ? 0 : i), 'brick')
-    if (f < 5) putRot(fx + (horiz ? len : 0), fy + (horiz ? 0 : len), 'steel')
-  }
-
-  // Ambush bushes (extra dense on Pine Valley and Night Ambush)
-  const bushCount = map === 0 || map === 3 ? 13 : 10
-  for (let b = 0; b < bushCount; b++) {
-    for (let tries = 0; tries < 30; tries++) {
-      const bx = 3 + rng() * (BR_W - 6)
-      const by = 2.5 + rng() * (BR_H / 2 - 3.5)
+  // Hide approaches to cover, never stack foliage over solid geometry.
+  for (const [cx, cy] of sites) {
+    const goal = map === 0 || map === 3 ? 3 : 2
+    let count = 0
+    for (let n = 0; n < 85 && count < goal; n++) {
+      const x = cx + roll(10) - 5,
+        y = cy + roll(10) - 5,
+        k = y * W + x
       if (
-        used.has(key(Math.floor(bx), Math.floor(by))) ||
-        bushes.some((o) => Math.hypot(o.x - bx, o.y - by) < 4.8)
+        x < 1 ||
+        x >= W - 1 ||
+        y < 1 ||
+        y >= H - 1 ||
+        cells[k] ||
+        offsets.some((d) => cells[k + d])
       )
         continue
-      bushes.push({ x: Math.round(bx * 10) / 10, y: Math.round(by * 10) / 10 })
-      bushes.push({
-        x: Math.round((BR_W - bx) * 10) / 10,
-        y: Math.round((BR_H - by) * 10) / 10,
-      })
-      break
+      if (n < 32 && !offsets.some((d) => cells[k + d * 2])) continue
+      if (bushes.some((b) => (b.x - x - 0.5) ** 2 + (b.y - y - 0.5) ** 2 < 12))
+        continue
+      bushes.push({ x: x + 0.5, y: y + 0.5 })
+      count++
     }
   }
-
-  return { walls, bushes }
+  return { walls: cells.filter(Boolean), bushes }
 }

@@ -370,3 +370,193 @@ test('co-op support signal has a cooldown and never transfers to battle royale',
   br.clients.get(0).receive('{"cmd":"ping"}')
   assert.ok(!br.s.players[0].ping)
 })
+
+import { GRACE } from './session.mjs'
+import { BR_W, BR_H } from './public/world.mjs'
+function link(r, query = 'recover=1') {
+  const socket = new Socket()
+  socket.send = (data) => {
+    const msg = JSON.parse(data)
+    if (msg.ticket) socket.ticket = msg.ticket
+    socket.last = msg
+  }
+  socket.write = (data) =>
+    socket.dispatchEvent(new MessageEvent('message', { data }))
+  r.open(socket, new URL('https://game/room/ABCDEF?' + query))
+  return socket
+}
+
+test('private seat survives a solo reload, sleeps while empty, and expires after 60s', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 10000 })
+  const r = new Session(),
+    a = link(r, 'create=1&recover=1')
+  a.write('{"cmd":"config","mode":2,"seed":"ACTIVE"}')
+  a.write('{"cmd":"choose","kind":4}')
+  a.write('{"x":1}')
+  const x = r.s.players[0].x
+  assert.ok(a.ticket)
+  a.close()
+  assert.equal(r.timer, null)
+  assert.equal(GRACE, 60000)
+  t.mock.timers.tick(GRACE - 1)
+  const b = link(r, 'resume=1')
+  b.write(a.ticket)
+  assert.equal(b.last.players[0].kind, 4)
+  assert.equal(b.last.players[0].x, Math.round(x * 1000) / 1000)
+  assert.equal(b.last.seed, 'ACTIVE')
+  assert.ok(b.last.walls.length)
+  assert.equal(r.clients.size, 1)
+  t.mock.timers.tick(5)
+  assert.equal(r.clients.size, 1)
+  b.close()
+  t.mock.timers.tick(GRACE)
+  assert.equal(r.s, null)
+  assert.equal(r.clients.size, 0)
+  assert.equal(link(r, 'resume=1').closed, 4002)
+})
+
+test('a ticket is private, has one controller, and survives a match in progress without reviving', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 10000 })
+  const r = new Session(),
+    host = link(r, 'create=1&recover=1')
+  host.write('{"cmd":"config","mode":2}')
+  const guest = link(r)
+  assert.notEqual(host.ticket, guest.ticket)
+  assert.ok(!JSON.stringify(guest.last).includes(host.ticket))
+  const bad = link(r, 'resume=1')
+  bad.write(crypto.randomUUID())
+  assert.equal(bad.closed, 4007)
+  guest.close()
+  host.command('start')
+  assert.ok(!r.s.run)
+  const peer = link(r, 'resume=1')
+  peer.write(guest.ticket)
+  host.command('start')
+  assert.ok(r.s.run)
+  const p = r.s.players[0]
+  p.h = 43
+  host.write('{"x":-1}')
+  host.close()
+  assert.equal(r.s.host, 1)
+  assert.ok(p.away)
+  assert.equal(r.s.alive, 2)
+  assert.deepEqual(r.clients.get(0).input, {})
+  assert.equal(link(r).closed, 4006)
+  const retry = link(r, 'resume=1')
+  retry.write(host.ticket)
+  t.mock.timers.tick(35)
+  assert.equal(r.s.host, 0)
+  assert.equal(p.h, 43)
+  assert.equal(retry.last.players.find((p) => p.id === 0).h, 43)
+  assert.ok(retry.last.walls.length && retry.last.bushes.length)
+  const latest = link(r, 'resume=1')
+  latest.write(retry.ticket)
+  assert.equal(retry.closed, 4008)
+  retry.write('{"x":1}')
+  assert.deepEqual(r.clients.get(0).input, {})
+  latest.write('leave')
+  const afterLeave = link(r, 'resume=1')
+  afterLeave.write(retry.ticket)
+  assert.equal(afterLeave.closed, 4007)
+  assert.equal(r.clients.size, 1)
+  peer.write('leave')
+  assert.equal(r.s, null)
+})
+
+test('connected players see terrain changes and reconnect gets a complete snapshot', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 10000 })
+  const r = new Session(),
+    host = link(r, 'create=1&recover=1')
+  host.write('{"cmd":"config","mode":2}')
+  const guest = link(r)
+  host.command('start')
+  r.s.delay = 0
+  for (const p of r.s.players) p.c = 100
+  const w = r.s.walls.find((w) => w.t === 'brick')
+  for (let i = 2; i >= 0; i--) {
+    r.s.shots.push({
+      x: w.x + 0.5,
+      y: w.y + 0.5,
+      speed: 0,
+      age: 0,
+      a: 0,
+      owner: 0,
+    })
+    frame(r)
+    assert.ok(!host.last.walls)
+    assert.deepEqual(host.last.wallEdits, [[w.x, w.y, i]])
+  }
+  guest.close()
+  const back = link(r, 'resume=1')
+  back.write(guest.ticket)
+  t.mock.timers.tick(35)
+  assert.ok(
+    back.last.walls && !back.last.walls.some((o) => w.x === o.x && w.y === o.y),
+  )
+  r.clear()
+})
+
+test('BR compounds have intact footprints, passable flanks and connected spawns on all biomes', () => {
+  const W = BR_W,
+    H = BR_H
+  for (let i = 0; i < 120; i++) {
+    const r = royale(10, i % 6, 'FLANK' + i),
+      s = r.s
+    const free = (x, y) => !r.grid.has(y * W + x)
+    assert.equal(r.grid.size, s.walls.length)
+    assert.ok(s.walls.length >= 320 && s.walls.length < 470)
+    const sites = s.walls.filter((w) => w.art != null)
+    assert.ok(sites.length >= 12)
+    assert.equal(
+      s.walls.filter((w) => w.t === 'building').length,
+      sites.length * 4,
+    )
+    for (const w of sites)
+      for (const d of [0, 1, W, W + 1])
+        assert.equal(r.grid.get(w.y * W + w.x + d)?.t, 'building')
+    assert.ok(free(Math.floor(s.targetX), Math.floor(s.targetY)))
+    for (const b of s.bushes) assert.ok(free(Math.floor(b.x), Math.floor(b.y)))
+    const seen = new Set([0])
+    for (const k of seen) {
+      const x = k % W,
+        y = Math.floor(k / W)
+      let paths = 0
+      for (const [a, b] of [
+        [x - 1, y],
+        [x + 1, y],
+        [x, y - 1],
+        [x, y + 1],
+      ]) {
+        if (a < 0 || b < 0 || a >= W || b >= H || !free(a, b)) continue
+        seen.add(b * W + a)
+        paths++
+      }
+      assert.ok(paths >= 2, 'dead end ' + i + ' ' + k)
+    }
+    assert.equal(seen.size + r.grid.size, W * H)
+    for (const p of s.players) {
+      assert.ok(seen.has(Math.floor(p.y) * W + Math.floor(p.x)))
+      assert.ok(
+        s.players.every(
+          (o) => p === o || Math.hypot(p.x - o.x, p.y - o.y) >= 5,
+        ),
+      )
+    }
+  }
+})
+
+test('BR steering helps a tank enter a narrow lane and stops at its wall', () => {
+  const r = royale()
+  r.grid.clear()
+  for (let x = 4; x < 9; x++)
+    for (let y of [4, 6]) r.grid.set(y * BR_W + x, { x, y, t: 'steel' })
+  r.grid.set(5 * BR_W + 8, { x: 8, y: 5, t: 'steel' })
+  r.s.delay = 0
+  const [a, b] = r.s.players
+  Object.assign(a, { x: 3.59, y: 5.2, c: 200 })
+  Object.assign(b, { x: 30, y: 20, c: 200 })
+  r.clients.get(0).receive('{"x":1}')
+  for (let j = 0; j < 50; j++) tick(r)
+  assert.ok(a.x >= 7.4 && a.x <= 7.63)
+  assert.ok(a.y >= 5.37 && a.y <= 5.63)
+})
