@@ -1,4 +1,4 @@
-const VERSION = 'tank-front-02-2'
+const VERSION = 'tank-front-02-3'
 const files = [
   '/',
   '/game.js',

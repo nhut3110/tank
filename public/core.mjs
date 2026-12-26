@@ -438,7 +438,7 @@ export function join(r, ws, nick) {
         }
         if (id !== r.clients.keys().next().value) return
         if (k.cmd === 'config' && !s.run && !s.end) reset(r, k)
-        if (k.cmd === 'pause' && s.run && !s.pick) s.pause = !s.pause
+        if (k.cmd === 'pause' && s.run && !s.pick) s.pause = typeof k.value === 'boolean' ? k.value : !s.pause
         if (k.cmd === 'start' && !s.run) {
           reset(r, s)
           r.s.run = true

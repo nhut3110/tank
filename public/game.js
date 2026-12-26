@@ -396,6 +396,7 @@ function connect(room, create = false) {
     }
     if (!old?.run && s.run) play()
     if (old?.host !== s.host && (s.pause || s.end)) view = ''
+    if (!old?.pause && s.pause && view === 'pause') view = ''
     if (old?.pause && !s.pause && ['pause', 'options', 'invite'].includes(view))
       hide()
     render()
@@ -522,7 +523,10 @@ function paused() {
     host || !s.pause ? resume : null,
   )
   function resume() {
-    if (host && s.pause) send({ cmd: 'pause' })
+    if (host && s.pause) {
+      send({ cmd: 'pause', value: false })
+      if (!local) return
+    }
     hide()
   }
   if ($('resume')) bind('resume', resume)
@@ -534,7 +538,10 @@ function pause() {
   if (!s?.run || s.end || s.pick) return
   resetInput()
   send({})
-  if (s.host === id && !s.pause) send({ cmd: 'pause' })
+  if (s.host === id && !s.pause) {
+    send({ cmd: 'pause', value: true })
+    if (!local) return
+  }
   paused()
 }
 bind('pause', pause)
