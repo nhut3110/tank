@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 535 258">
+<defs>
+<linearGradient id="ice" x2="0" y2="1"><stop stop-color="#fff"/><stop offset=".52" stop-color="#fffcf2"/><stop offset=".53" stop-color="#e5e9f2"/><stop offset="1" stop-color="#c5d1e5"/></linearGradient>
+<linearGradient id="gold" x2="0" y2="1"><stop stop-color="#ffeb77"/><stop offset=".51" stop-color="#ffd636"/><stop offset=".52" stop-color="#ffbc11"/><stop offset="1" stop-color="#ff9409"/></linearGradient>
+<path id="T" d="M0 0H90V31H62V100H28V31H0Z"/>
+<path id="A" fill-rule="evenodd" d="M0 100V16H8V8H16V0H74V8H82V16H90V100H58V77H32V100ZM32 28V51H58V28Z"/>
+<path id="N" d="M0 0H31L61 46V0H90V100H60L29 53V100H0Z"/>
+<path id="K" d="M0 0H32V36H44L61 0H94L69 49L94 100H58L43 64H32V100H0Z"/>
+<path id="F" d="M0 0H90V28H33V41H80V68H33V100H0Z"/>
+<path id="R" fill-rule="evenodd" d="M0 0H76V7H83V14H90V55H83V62H73L93 100H57L41 68H32V100H0ZM32 26V44H59V26Z"/>
+<path id="O" fill-rule="evenodd" d="M0 15H7V7H15V0H75V7H83V15H90V85H83V93H75V100H15V93H7V85H0ZM32 28V72H58V28Z"/>
+<g id="top"><use xlink:href="#T"/><use xlink:href="#A" x="100"/><use xlink:href="#N" x="200"/><use xlink:href="#K" x="300"/></g>
+<g id="bottom"><use xlink:href="#F"/><use xlink:href="#R" x="100"/><use xlink:href="#O" x="200"/><use xlink:href="#N" x="300"/><use xlink:href="#T" x="400"/></g>
+<path id="star" d="M444 4l14 30h34v7l-26 20 10 34h-7l-25-18-26 18h-7l10-34-26-20v-7h35z"/>
+</defs>
+<g transform="translate(33 10) skewX(-6)">
+<g stroke="#070b1b" stroke-width="17" stroke-linejoin="round"><use xlink:href="#top" y="7"/><use xlink:href="#star" y="7"/><use xlink:href="#bottom" y="128"/></g>
+<use xlink:href="#top" y="10" fill="#607299"/><use xlink:href="#top" fill="url(#ice)"/>
+<use xlink:href="#star" y="9" fill="#bc4b0a"/><use xlink:href="#star" fill="url(#gold)"/>
+<use xlink:href="#bottom" y="129" fill="#b8410b"/><use xlink:href="#bottom" y="119" fill="url(#gold)"/>
+</g></svg>

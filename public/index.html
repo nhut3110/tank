@@ -1,44 +1,105 @@
-<!doctype html><html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><title>Tank Front</title>
-<style>
-*{box-sizing:border-box;touch-action:none;user-select:none}
-body{margin:0;background:#10161d;color:white;font:700 14px Arial;overflow:hidden;display:flex;flex-direction:column;height:100dvh}
-header,footer,button,.hud,article{display:flex;align-items:center;gap:12px}
-header,footer{padding:0 3%;height:68px;background:#151d26;border-bottom:1px solid #33404c}
-strong{font:italic 1000 26px Arial;letter-spacing:-1px;margin-right:auto}
-em{color:#ffca41}
-button,select,kbd{background:#24303d;color:white;font:inherit;border:1px solid #41505e;border-radius:8px;padding:10px;cursor:pointer}
-button:hover,select:hover{filter:brightness(1.25)}
-button svg{width:18px;height:18px;fill:currentColor}
-.gold{background:#ffcc45;color:#201d17;border-color:#ffdb78;box-shadow:0 3px #b78220;padding:10px 17px}
-main{position:relative;flex:1;min-height:0;background:#182924;overflow:hidden}
-canvas{width:100%;height:100%;image-rendering:pixelated;cursor:crosshair}
-.hud{position:absolute;top:13px;width:100%;justify-content:center;pointer-events:none}
-article{background:#101820ee;box-shadow:0 3px #0005;border:1px solid #ffffff26;padding:10px 16px;border-radius:9px;font:900 15px monospace}
-small{color:#c3cdd1;font:800 11px Arial;letter-spacing:1px}
-i{font-style:normal;color:#67e299;letter-spacing:2px}
-footer{height:54px;justify-content:center;color:#acbbc8;font-size:13px;gap:10px}
-kbd{padding:4px 7px;font:700 12px monospace;border-radius:5px;margin-left:14px}
-aside{position:absolute;bottom:8%;width:114px;height:114px;border-radius:50%;background:#0c172b60;border:2px solid #fff6;display:none;place-items:center}
-aside b{background:#ffffff85;border-radius:50%;width:45px;height:45px}
-dialog{background:#17212c;color:white;text-align:center;border:1px solid #495869;border-radius:16px;padding:25px;max-width:92vw}
-dialog::backdrop{background:#050d15aa}
-dialog button{display:inline-flex;margin:6px}
-input{user-select:text;width:100%;padding:10px;border-radius:6px;border:none}
-#notice{position:absolute;bottom:5%;left:50%;transform:translateX(-50%);background:#101820df;border-radius:10px;padding:10px;text-align:center}
-#notice:empty{display:none}
-@media(pointer:coarse),(max-height:550px),(max-width:720px){
-footer,.hide{display:none}header{height:44px;gap:5px;padding:0 8px}strong{font-size:17px}header>svg{width:28px}button,select,.gold{font-size:12px;padding:5px}article{font-size:11px;padding:5px;gap:5px}.hud{top:4px;gap:4px}small{font-size:9px}aside{display:grid}}
-</style>
-<header>
-<svg width="44" viewBox="0 0 44 32" fill="#ffcc45"><path d="M2 19h36v8h-4v3H6v-3H2zM6 16V9h5V4h15v4h16v5H27v3z"/><path fill="#151d26" d="M8 22h5v4H8zm9 0h5v4h-5zm9 0h5v4h-5z"/></svg>
-<strong>TANK <em>FRONT</em></strong>
-<select id="maps"><option>Pine Valley</option><option>Dust Ridge</option><option>Frost Lake</option></select>
-<button id="invite" class="gold"><svg viewBox="0 0 24 24"><circle cx="8" cy="7" r="4"/><path d="M0 21v-3a8 6 0 0116 0v3zm18-15h2v4h4v2h-4v4h-2v-4h-4v-2h4z"/></svg>Invite <span id="count">1/4</span></button>
-<button id="sound" title="Sound"><svg viewBox="0 0 24 24"><path d="M1 8h5l7-6v20l-7-6H1z"/><path id="waves" stroke="white" fill="none" stroke-width="2" d="M16 7q5 5 0 10M19 4q8 8 0 16"/></svg></button>
-<button id="pause" title="Pause"><svg viewBox="0 0 24 24"><path d="M4 3h6v18H4zm10 0h6v18h-6z"/></svg></button></header>
-<main><canvas id="field"></canvas><div class="hud"><article><small>ARMOR</small><i id="hp"></i></article><article><small>WAVE</small><em id="wave"></em></article><article><small>KILLS</small><span id="kills">0</span></article></div>
-<aside id="move" style="left:3%"><b></b></aside><aside id="aim" style="right:3%"><b></b></aside><div id="notice"></div></main>
-<footer><kbd>W A S D</kbd> Move <kbd>← ↑ ↓ →</kbd> Aim <kbd>SPACE</kbd> Fire <kbd>Mouse</kbd> Aim & fire <kbd>ESC</kbd> Pause</footer>
-<dialog id="menu"><h2 id="title"></h2><p id="info"></p><button id="resume" class="gold">Resume</button><button id="restart">Restart</button></dialog>
-<dialog id="share"><h2>Squad invite</h2><p>Up to 4 players · Defend the base</p><input readonly id="link"><p id="hint"></p><button id="copy" class="gold">Copy link</button><button onclick="share.close()">Close</button></dialog>
-<script type="module" src="/game.js"></script></html>
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#090f23" />
+    <title>Tank Front · Biệt đội thiết giáp</title>
+    <link rel="icon" href="/pilot.svg" />
+    <link rel="preload" href="/sunset.webp" as="image" />
+    <link rel="stylesheet" href="/font.css" />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <div id="scene"></div>
+    <div id="sparks"></div>
+    <main id="home">
+      <header>
+        <button class="profile" id="profile">
+          <img src="/pilot.svg" alt="" /><span
+            ><b id="nick"></b><small id="status"></small></span
+          ><i data-i="pencil"></i>
+        </button>
+        <nav>
+          <button
+            class="square"
+            id="audio"
+            aria-label="Âm thanh"
+            title="Âm thanh"
+          ></button
+          ><button
+            class="square"
+            id="full"
+            aria-label="Toàn màn hình"
+            title="Toàn màn hình"
+          >
+            <svg viewBox="0 0 24 24" fill="currentColor">
+              <path
+                d="M2 2h8v3H5v5H2zM22 2h-8v3h5v5h3zM2 22h8v-3H5v-5H2zM22 22h-8v-3h5v-5h3z"
+              />
+            </svg></button
+          ><button
+            id="settings"
+            class="square"
+            aria-label="Cài đặt"
+            title="Cài đặt"
+            data-i="gear"
+          ></button>
+        </nav>
+      </header>
+      <section class="stack">
+        <h1><img src="/logo.svg" alt="Tank Front" /></h1>
+        <button id="solo" class="mainbtn gold">
+          <i data-i="gamepad"></i>Chơi đơn<i data-i="chevron-right-2"></i>
+        </button>
+        <button id="create" class="mainbtn">
+          <i data-i="users"></i>Tạo phòng<i data-i="chevron-right"></i>
+        </button>
+        <button id="enter" class="mainbtn">
+          <i data-i="login"></i>Vào phòng<i data-i="chevron-right"></i>
+        </button>
+      </section>
+      <footer>
+        <button id="guide"><i data-i="book-open"></i>Hướng dẫn</button
+        ><span>V.0.2.0</span>
+      </footer>
+    </main>
+    <main id="battle" hidden>
+      <div id="hud">
+        <div><i data-i="shield"></i><b id="hp"></b></div>
+        <div id="base" title="Căn cứ">
+          <i data-i="flag"></i><b id="baseHP"></b>
+        </div>
+        <div id="stage"></div>
+        <div><i data-i="skull"></i><b id="kills"></b></div>
+        <div id="boost" hidden></div>
+        <button
+          id="share"
+          class="square"
+          data-i="qr-code"
+          aria-label="Mời bạn"
+        ></button
+        ><button
+          id="pause"
+          class="square"
+          data-i="pause-solid"
+          aria-label="Tạm dừng"
+        ></button>
+      </div>
+      <div id="arena">
+        <canvas id="field"></canvas>
+        <div id="notice"></div>
+      </div>
+      <div id="pad">
+        <aside id="move"><b></b></aside>
+        <aside id="aim"><b></b></aside>
+      </div>
+    </main>
+    <dialog id="panel"></dialog>
+    <div id="toast" role="status"></div>
+    <script type="module" src="/game.js"></script>
+  </body>
+</html>

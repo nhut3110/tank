@@ -1,16 +1,37 @@
-const {join,frame}=require('./public/core.mjs'),rooms=new Map(),fs=require('fs')
-const server=require('http').createServer((req,res)=>{
- const file=req.url.split('?')[0].slice(1)||'index.html'
- if(!['index.html','core.mjs','game.js'].includes(file))return res.writeHead(404).end()
- res.setHeader('Content-Type',file.endsWith('html')?'text/html; charset=utf-8':'text/javascript')
- res.end(fs.readFileSync(__dirname+'/public/'+file))
+const { Session, validRoom } = require('./session.mjs'),
+  rooms = new Map(),
+  fs = require('fs')
+const types = {
+  html: 'text/html; charset=utf-8',
+  js: 'text/javascript',
+  mjs: 'text/javascript',
+  css: 'text/css',
+  webp: 'image/webp',
+  svg: 'image/svg+xml',
+  woff2: 'font/woff2',
+  txt: 'text/plain',
+}
+const server = require('http').createServer((req, res) => {
+  const file = req.url.split('?')[0].slice(1) || 'index.html'
+  const type = types[file.split('.').pop()]
+  if (
+    !/^[\w.-]+$/.test(file) ||
+    !type ||
+    !fs.existsSync(__dirname + '/public/' + file)
+  )
+    return res.writeHead(404).end()
+  res.setHeader('Content-Type', type)
+  fs.createReadStream(__dirname + '/public/' + file).pipe(res)
 })
-new (require('ws').WebSocketServer)({server,maxPayload:512}).on('connection',(ws,req)=>{
- const key=req.url,r=rooms.get(key)||{clients:new Map()}
- rooms.set(key,r);join(r,ws)
- if(!ws.receive)return
- ws.on('message',ws.receive)
- ws.on('close',()=>{ws.leave();if(!r.clients.size)rooms.delete(key)})
-})
-setInterval(()=>{for(const r of rooms.values())frame(r)},1000/30)
-server.listen(process.env.PORT||4174)
+new (require('ws').WebSocketServer)({ server, maxPayload: 512 }).on(
+  'connection',
+  (ws, req) => {
+    const url = new URL(req.url, 'http://localhost'),
+      key = url.pathname
+    if (!validRoom(key)) return ws.close(4002)
+    const r = rooms.get(key) || new Session(() => rooms.delete(key))
+    r.open(ws, url)
+    if (r.clients.size) rooms.set(key, r)
+  },
+)
+server.listen(process.env.PORT || 4174)

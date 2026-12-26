@@ -1,14 +1,25 @@
 # Tank Front
 
-Node 22.13+ and npm. Run `npm ci` and `npm start`. Open http://localhost:4174 or use the computer's Wi-Fi IP on both devices. Invite starts a fresh room. Rooms expire when the last player disconnects. The host controls pause, map and restart. Movement or firing starts a match.
+[Play online](https://tank.mndp.cloud) · [Vercel mirror](https://tank-brown-seven.vercel.app)
 
-WASD moves, arrows aim in eight directions, Space fires. Mouse aims freely. On a landscape phone use the left stick to drive and drag the right stick to aim and shoot. Protect the star for five waves. Yellow drops accelerate fire and green drops repair armor.
+Vietnamese arcade tank defense for desktop and mobile. Choose **Chơi đơn** to play offline or **Tạo phòng** to host. Share the six-character room code, link or QR with up to three other players. Open once online to cache the assets for offline reloads over HTTPS or localhost.
 
-## Cloudflare
-Run `npx wrangler dev` for local emulation. Run `npx wrangler deploy` when ready to publish assets, Worker and SQLite-backed Durable Object together. No database secrets required. One active room runs one simulation in memory. Active sockets with a timer incur duration usage even when paused. Close idle tabs. No persistent progress. Monitor free quotas before public distribution. Room links are bearer invites. Add rate limits before an unrestricted public launch.
+Drive with WASD, aim with arrows or a mouse. On touchscreens use the left and right sticks. Fire is automatic. Esc opens the pause menu. The host controls multiplayer pause, start and rematch. The next connected player inherits host controls.
 
-## Optional Vercel
-Serve public/ as static output without a build step. Set origin in public/game.js to the HTTPS Cloudflare Worker URL before publishing Vercel for co-op. Solo runs independently. Supabase is unused.
+## Development
 
-## Smoke test
-With Google Chrome and the local server running, run `npm test`. For Wrangler use `URL=http://127.0.0.1:8787 npm test`.
+Use Node 24+ and run `npm ci`, then `npm start`. Visit http://localhost:4174. For LAN play open the computer's Wi-Fi IP on both devices before creating the room. Service workers require HTTPS or localhost.
+
+Run `npm test` to check the simulation and cleanup deadlines. Run `npm run smoke` with Chrome installed and the server running. To test Cloudflare locally use `npx wrangler dev` and `URL=http://127.0.0.1:8787 npm run smoke`. Optional DECODE points at an installed jsqr package to decode the invitation independently.
+
+## Release
+
+Vercel publishes public/ from main. Deploy the game authority separately with `npx wrangler deploy` from the repository root. The same static assets are served on the Worker URL. Update VERSION in public/sw.js on each asset change. When moving domains, review the endpoint selection in public/game.js.
+
+## Data lifecycle
+
+The browser persists preferences and nickname locally and caches static assets only. Room codes act as bearer invitations. Game state is in volatile memory in one Durable Object per room. No Supabase writes. Disconnecting everyone clears the room immediately. The simulation stops at the result screen. A timer clears remaining clients and match data after ten minutes unless the host starts a fresh match. Lobbies and pauses have a ten-minute idle limit. Deploying or restarting the Worker may interrupt a room. Keep an eye on Cloudflare duration and request quotas.
+
+## Art
+
+Original arcade illustrations and sprite atlases generated for Tank Front. Be Vietnam Pro, Pixelarticons and qrcode-generator are bundled locally. See public/licenses.txt.
