@@ -123,7 +123,7 @@ function royale(n = 2) {
 }
 test('royale spawns, capacity, circle and final outcome', () => {
   for (let i = 0; i < 100; i++) {
-    const r = royale(8)
+    const r = royale(10)
     assert.equal(r.s.run, true)
     for (const p of r.s.players) {
       assert.ok(!r.grid.has(Math.floor(p.y) * 42 + Math.floor(p.x)))
@@ -134,7 +134,7 @@ test('royale spawns, capacity, circle and final outcome', () => {
     assert.equal(late.closed, 4006)
   }
   for (let i = 1; i <= 3600; i++) assert.ok(circle(i) <= circle(i - 1))
-  const r = royale(8)
+  const r = royale(10)
   for (let i = 0; i <= 3800 && !r.s.end; i++) tick(r)
   assert.equal(r.s.end, 'royale')
   assert.ok(r.s.alive <= 1)
@@ -179,4 +179,22 @@ test('all skills have cooldowns and card tradeoffs expire', () => {
   for (let i = 0; i < 150; i++) tick(r)
   assert.equal(s.plane, null)
   assert.ok(!p.slow)
+})
+test('BR starts at two with default tanks and refuses an eleventh slot', () => {
+  for (const size of [1, 2, 10]) {
+    const room = { clients: new Map() },
+      host = new Socket()
+    join(room, host)
+    host.receive('{"cmd":"config","mode":2}')
+    for (let i = 1; i < size; i++) join(room, new Socket())
+    if (size === 10) {
+      const extra = new Socket()
+      join(room, extra)
+      assert.equal(extra.closed, 4001)
+    }
+    host.receive('{"cmd":"start"}')
+    assert.equal(room.s.run, size >= 2)
+    assert.equal(room.s.players.length, size)
+    assert.ok(room.s.players.every((p) => p.kind === 0))
+  }
 })

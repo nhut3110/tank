@@ -283,7 +283,7 @@ function config(online) {
       cfg.mode === 2
     if (cfg.mode === 2)
       mission.textContent =
-        '2–8 người · Đấu tự do trên bản đồ 42 × 26. Bo thu 4 đợt trong 2 phút. Chọn xe ở phòng chờ. Người còn sống cuối cùng thắng.'
+        '2–10 người · Đấu tự do trên bản đồ 42 × 26. Bo thu 4 đợt trong 2 phút. Chọn xe ở phòng chờ. Người còn sống cuối cùng thắng.'
     if (needsPreview)
       ready.then(() => {
         if (view === 'config')
@@ -520,7 +520,7 @@ function lobby() {
   $('home').hidden = false
   $('scene').hidden = false
   const br = s.mode === 2,
-    cap = br ? 8 : 4,
+    cap = br ? 10 : 4,
     me = s.players.find((p) => p.id === id)
 
   const host = id === s.host
@@ -532,22 +532,20 @@ function lobby() {
       '</strong><p>' +
       modes[s.mode] +
       ' · ' +
-      (s.mode === 2 ? 'Đấu tự do' : levels[s.level]) +
+      (s.mode === 2 ? '2–10 người' : levels[s.level]) +
       '</p>' +
       Array.from({ length: cap }, (_, i) => {
         const p = s.players.find((p) => p.id === i)
         return p
           ? '<div class="slot"><img src="/pilot.svg" alt="">' +
               safe(p.name) +
-              (br
-                ? '<small>' +
-                  (p.ready ? fleet[p.kind].name : 'Chọn xe…') +
-                  '</small>'
-                : '') +
+              (br ? '<small>' + fleet[p.kind].name + '</small>' : '') +
               (p.id === id ? ' (bạn)' : '') +
               (p.id === s.host ? '<small>Chủ phòng</small>' : '') +
               '</div>'
-          : '<div class="slot empty">' +
+          : br
+            ? ''
+            : '<div class="slot empty">' +
               icon('user-plus') +
               'Chờ người chơi</div>'
       }).join('') +
@@ -555,12 +553,7 @@ function lobby() {
       shareBox() +
       '</div>' +
       (br
-        ? act(
-            'garage',
-            me.ready ? 'Đổi xe · ' + fleet[me.kind].name : 'Chọn xe · 10 loại',
-            'target',
-            !me.ready,
-          ) +
+        ? act('garage', 'Đổi xe · ' + fleet[me.kind].name, 'target', false) +
           '<p>Q hoặc nút kỹ năng. Bụi che xe ngoài 3 ô, đạn vẫn có thể lộ hướng. Quà đỏ may rủi, kiện xanh hồi giáp và tạo khiên. Chọn thẻ tím bằng phím 1–3.</p>'
         : '') +
       (host
@@ -575,10 +568,9 @@ function lobby() {
   if (br) {
     panel.classList.add('brLobby')
     bind('garage', garage)
-    if (host && (s.players.length < 2 || s.players.some((p) => !p.ready))) {
+    if (host && s.players.length < 2) {
       $('start').disabled = true
-      $('start').textContent =
-        s.players.length < 2 ? 'Cần ít nhất 2 người' : 'Chờ mọi người chọn xe'
+      $('start').textContent = 'Cần ít nhất 2 người'
     }
   } else panel.classList.remove('brLobby')
   if (host) bind('start', () => send({ cmd: 'start' }))
@@ -609,7 +601,7 @@ function paused() {
       ' · ' +
       names[s.map] +
       ' · ' +
-      (s.mode === 2 ? 'Đấu tự do' : levels[s.level]) +
+      (s.mode === 2 ? '2–10 người' : levels[s.level]) +
       '</p>' +
       (host || !s.pause
         ? act('resume', 'Tiếp tục', 'play', true)
@@ -670,7 +662,7 @@ function finish() {
       ' · ' +
       modes[s.mode] +
       ' · ' +
-      (s.mode === 2 ? 'Đấu tự do' : levels[s.level]) +
+      (s.mode === 2 ? '2–10 người' : levels[s.level]) +
       '</p><div class="row"><div class="slot">' +
       icon('flag') +
       (s.mode === 2 ? 'Đấu đơn' : 'Đợt ' + s.wave) +

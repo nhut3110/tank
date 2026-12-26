@@ -95,7 +95,7 @@ function reset(r, k) {
   let players = Array.from(r.clients, ([i, w]) => ({
     ...spawn(i, w.nick),
     kind: w.kind ?? 0,
-    ready: false,
+    ready: true,
   }))
   r.s = {
     map,
@@ -423,9 +423,9 @@ export function tick(r) {
 }
 export function join(r, ws, nick) {
   if (r.s?.mode === 2 && r.s.run) return ws.close(4006, 'Started')
-  const id = (r.s?.mode === 2 ? [0, 1, 2, 3, 4, 5, 6, 7] : [0, 1, 2, 3]).find(
-    (i) => !r.clients.has(i),
-  )
+  const id = (
+    r.s?.mode === 2 ? [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] : [0, 1, 2, 3]
+  ).find((i) => !r.clients.has(i))
   if (id == null) return ws.close(4001, 'Full')
   if (r.s?.end) return ws.close(4003, 'Ended')
   r.last = null
@@ -438,7 +438,7 @@ export function join(r, ws, nick) {
       ...spawn(id, ws.nick),
       shield: 70,
       kind: 0,
-      ready: false,
+      ready: true,
     })
   ws.send(JSON.stringify({ id }))
   ws.receive = (data) => {
@@ -472,11 +472,7 @@ export function join(r, ws, nick) {
         if (k.cmd === 'pause' && s.run && !s.pick)
           s.pause = typeof k.value === 'boolean' ? k.value : !s.pause
         if (k.cmd === 'start' && !s.run) {
-          if (
-            s.mode === 2 &&
-            (s.end || s.players.length < 2 || s.players.some((p) => !p.ready))
-          )
-            return
+          if (s.mode === 2 && (s.end || s.players.length < 2)) return
           reset(r, s)
           r.s.run = true
           if (r.s.mode === 2) startBR(r)
