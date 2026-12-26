@@ -5,8 +5,8 @@
   "main": "server.js",
   "scripts": {
     "test": "node --test logic.test.mjs",
-    "start": "node server.js",
-    "smoke": "node test.cjs"
+    "start": "node --watch server.js",
+    "smoke": "node royale.cjs && node test.cjs"
   },
   "keywords": [],
   "author": "",

@@ -14,9 +14,9 @@ Settings persist locally. Camera zoom ranges from 75% to 160% and joystick size 
 
 ## Development
 
-Use Node 24+ and run `npm ci`, then `npm start`. Visit http://localhost:4174. For LAN play open the computer's Wi-Fi IP on both devices before creating the room. Service workers require HTTPS or localhost.
+Use Node 24+ and run `npm ci`, then `npm start`. Visit http://localhost:4174. The local server restarts on changes to its imported modules, closing any local rooms. Reload the browser after editing the client. For LAN play open the computer's Wi-Fi IP on both devices before creating the room. Service workers require HTTPS or localhost.
 
-Run `npm test` to check the simulation and cleanup deadlines. Run `npm run smoke` with Chrome installed and the server running. To test Cloudflare locally use `npx wrangler dev` and `URL=http://127.0.0.1:8787 npm run smoke`. Optional DECODE points at an installed jsqr package to decode the invitation independently.
+Run `npm test` to check the simulation and cleanup deadlines. Run `npm run smoke` with Chrome installed and the server running. It checks practice with one player, two-player Battle Royale, offline play and co-op. To test Cloudflare locally use `npx wrangler dev` and `URL=http://127.0.0.1:8787 npm run smoke`. Optional DECODE points at an installed jsqr package to decode the invitation independently.
 
 ## Release
 

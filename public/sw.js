@@ -1,4 +1,4 @@
-const VERSION = 'tank-front-06-0'
+const VERSION = 'tank-front-06-1'
 const files = [
   '/',
   '/game.js',
@@ -69,6 +69,32 @@ self.addEventListener('fetch', (e) => {
     !files.includes(u.pathname)
   )
     return
+  // Never let the local code cache shadow a newly restarted room server.
+  // Keep the offline fallback, including the home page behind invite URLs.
+  if (
+    ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname) &&
+    (u.pathname === '/' || /\.(m?js|css)$/.test(u.pathname))
+  ) {
+    const fresh = fetch(e.request, { cache: 'no-store' })
+    e.waitUntil(
+      fresh
+        .then(async (response) => {
+          if (response.ok) {
+            const copy = response.clone()
+            await (await caches.open(VERSION)).put(u.pathname, copy)
+          }
+        })
+        .catch(() => {}),
+    )
+    e.respondWith(
+      fresh.catch(
+        async () =>
+          (await (await caches.open(VERSION)).match(u.pathname)) ||
+          Response.error(),
+      ),
+    )
+    return
+  }
   e.respondWith(
     (async () => {
       const cache = await caches.open(VERSION)

@@ -22,6 +22,8 @@ const server = require('http').createServer((req, res) => {
   )
     return res.writeHead(404).end()
   res.setHeader('Content-Type', type)
+  if (['html', 'js', 'mjs', 'css'].includes(file.split('.').pop()))
+    res.setHeader('Cache-Control', 'no-store')
   fs.createReadStream(__dirname + '/public/' + file).pipe(res)
 })
 new (require('ws').WebSocketServer)({ server, maxPayload: 512 }).on(

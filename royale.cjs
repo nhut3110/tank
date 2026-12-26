@@ -43,6 +43,44 @@ const { chromium } = require('playwright-core'),
     await p.click('[data-key=mode][data-v="2"]')
     await p.click('#go')
     await p.waitForSelector('#garage')
+    const until = async (fn) => {
+      const start = Date.now()
+      while (!fn()) {
+        if (Date.now() - start > 4600)
+          throw Error('No practice movement or shot in peer frames')
+        await p.waitForTimeout(40)
+      }
+    }
+    const pilot = (page, index) =>
+      page.state.players.find((t) => t.id === index)
+    // Reproduce a lone host on localhost, before a second socket wakes the room.
+    await until(() => p.state?.warmup && p.state.mode === 2)
+    assert.equal(p.state.players.length, 1)
+    assert.equal(p.state.targets.length, 3)
+    await p.waitForSelector('text=Phòng chờ · 1/10')
+    assert.ok(await p.isVisible('#qr'))
+    assert.ok(await p.isDisabled('#start'))
+    await p.waitForTimeout(400)
+    const firstX = pilot(p, 0).x
+    await p.keyboard.down('KeyA')
+    await p.keyboard.down('Space')
+    await until(() => pilot(p, 0).x < firstX - 0.25 && pilot(p, 0).flash > 0)
+    await p.keyboard.up('KeyA')
+    await p.keyboard.up('Space')
+    await shot(p, 'practice-solo')
+    await p.waitForTimeout(350)
+    const resting = pilot(p, 0).x
+    await p.waitForTimeout(650)
+    assert.equal(pilot(p, 0).x, resting)
+    await p.keyboard.down('KeyD')
+    await until(() => pilot(p, 0).x > resting + 0.23)
+    await p.keyboard.up('KeyD')
+    console.log(
+      'Solo practice, fire, stop and resume OK',
+      firstX,
+      resting,
+      pilot(p, 0).x,
+    )
     const code = await p.innerText('.roomCode')
     await m.goto(new URL('/?room=' + code, url).href)
     await m.click('#go')
@@ -56,16 +94,6 @@ const { chromium } = require('playwright-core'),
     await p.waitForSelector('#team .slot:nth-of-type(2)')
     await p.click('#openLobby')
     // Observe authoritative frames from the other client, not DOM animation.
-    const until = async (fn) => {
-      const start = Date.now()
-      while (!fn()) {
-        if (Date.now() - start > 4600)
-          throw Error('No practice movement or shot in peer frames')
-        await p.waitForTimeout(40)
-      }
-    }
-    const pilot = (page, index) =>
-      page.state.players.find((t) => t.id === index)
     await until(() => m.state?.players.length === 2)
     const x0 = pilot(m, 0).x
     await p.keyboard.down('KeyD')

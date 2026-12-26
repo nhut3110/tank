@@ -752,6 +752,10 @@ function connect(room, create = false) {
     if (state.mode === 2 && !state.warmup) state.bushes ??= old?.bushes
     s = state
     if (!s.run && !s.end) {
+      if (!s.warmup || !Array.isArray(s.targets)) {
+        home('Máy chủ chưa hỗ trợ sân tập. Hãy khởi động lại máy chủ game.')
+        return
+      }
       if (!old?.warmup) sound.setScene(-1)
       enterWarmup()
       updateHUD()
