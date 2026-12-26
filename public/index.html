@@ -14,7 +14,11 @@
     <link rel="stylesheet" href="/style.css" />
   </head>
   <body>
-    <div id="scene"></div>
+    <div id="scene">
+      <div class="sceneGlow"></div>
+      <div class="sceneGrid"></div>
+      <div class="sceneRadar"></div>
+    </div>
     <div id="sparks"></div>
     <main id="home">
       <header>
@@ -64,7 +68,7 @@
       </section>
       <footer>
         <button id="guide"><i data-i="book-open"></i>Hướng dẫn</button
-        ><span>V.0.4.0</span>
+        ><span class="ver">V.0.6.0</span>
       </footer>
     </main>
     <main id="battle" hidden>
@@ -79,6 +83,15 @@
         <div id="stage"></div>
         <div class="score"><i data-i="skull"></i><b id="kills"></b></div>
         <div id="boost" hidden></div>
+        <span id="fps" title="Khung hình mỗi giây"></span>
+        <button
+          id="ping"
+          hidden
+          class="square"
+          data-i="radio-tower"
+          title="Gọi hỗ trợ (V)"
+          aria-label="Gọi hỗ trợ"
+        ></button>
         <button
           id="share"
           class="square"
@@ -95,11 +108,13 @@
       <div id="arena">
         <canvas id="field"></canvas>
         <div id="notice"></div>
+        <div id="countdown" hidden></div>
+        <div id="warmupBar" hidden></div>
       </div>
       <div id="br" hidden>
         <canvas
-          width="420"
-          height="260"
+          width="234"
+          height="153"
           id="radar"
           aria-label="Bản đồ thu nhỏ"
         ></canvas>
@@ -113,6 +128,14 @@
       </div>
     </main>
     <dialog id="panel"></dialog>
+    <dialog id="rotate" aria-labelledby="turnTitle">
+      <div>
+        <div class="turnPhone">
+          <i data-i="rotate-ccw"></i><i data-i="smartphone"></i>
+        </div>
+        <h2 id="turnTitle">Xoay ngang để chơi</h2>
+      </div>
+    </dialog>
     <div id="toast" role="status"></div>
     <script type="module" src="/game.js"></script>
   </body>

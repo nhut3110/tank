@@ -41,7 +41,7 @@ export class Session {
       peer.live = false
       peer.leave()
       if (!this.clients.size) this.clear()
-      else if (!this.timer) this.pump()
+      else this.pump()
     }
     ws.addEventListener('close', stop)
     ws.addEventListener('error', stop)
@@ -56,12 +56,24 @@ export class Session {
       this.expires = 0
       this.timer = setTimeout(() => this.pump(), 1000 / 30)
     } else {
-      // Post-game requests cannot extend the deadline. Never tick an idle room.
+      // Post-game requests cannot extend the deadline.
       if (!this.expires) this.expires = Date.now() + TTL
       this.cleanup = setTimeout(
         () => this.clear(),
         Math.max(0, this.expires - Date.now()),
       )
+      // A stopped lobby wakes on the next input or join. Keep the room deadline.
+      if (
+        this.s.warmup &&
+        (this.s.shots.length ||
+          this.s.fx.length ||
+          this.s.targets.some((t) => t.hit) ||
+          this.s.players.some((p) => {
+            const input = this.clients.get(p.id)?.input
+            return p.c || p.flash || p.cd || input?.x || input?.y || input?.fire
+          }))
+      )
+        this.timer = setTimeout(() => this.pump(), 1000 / 30)
     }
   }
   clear() {

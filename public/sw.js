@@ -1,8 +1,27 @@
-const VERSION = 'tank-front-04-0'
+const VERSION = 'tank-front-06-0'
 const files = [
   '/',
   '/game.js',
+  '/audio.mjs',
+  ...[
+    'hangar',
+    'pine',
+    'mesa',
+    'ice',
+    'night',
+    'swamp',
+    'lava',
+    'engine',
+    'rival',
+    'cannon',
+    'impact',
+    'tap',
+    'loot',
+    'skill',
+    'blast',
+  ].map((name) => '/' + name + '.mp3'),
   '/core.mjs',
+  '/world.mjs',
   '/royale.mjs',
   '/render.mjs',
   '/icons.mjs',

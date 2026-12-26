@@ -1,14 +1,22 @@
+import { soundSystem } from './audio.mjs'
 import { fleet, cards } from './royale.mjs'
 import { join, tick } from './core.mjs'
-import { ready, draw, preview, direction } from './render.mjs'
+import { ready, draw, preview, direction, lowEnd } from './render.mjs'
+import {
+  biomes,
+  biome,
+  normalizeSeed,
+  randomSeed,
+  randomName,
+  BR_CENTER,
+} from './world.mjs'
 import icon from './icons.mjs'
 import qrcode from './qrcode.mjs'
 
 const $ = (id) => document.getElementById(id),
   panel = $('panel'),
   c = $('field')
-const names = ['Rừng thông', 'Hẻm đá đỏ', 'Hồ băng'],
-  levels = ['Dễ', 'Thường', 'Khó'],
+const levels = ['Dễ', 'Thường', 'Khó'],
   modes = ['Phòng thủ', 'Sinh tồn', 'Battle Royale']
 const origin =
   location.hostname === 'tank.mndp.cloud' ||
@@ -16,33 +24,59 @@ const origin =
     ? 'https://tank-front.vominhnhut31102002.workers.dev'
     : location.origin
 const cfg = {
-  name: 'Chỉ huy',
-  volume: 45,
+  name: '',
+  volume: 60,
+  music: 45,
+  sfx: 85,
+  zoom: 100,
+  stick: 100,
   mute: false,
   fx: true,
   pads: matchMedia('(pointer:coarse)').matches,
   map: 0,
   mode: 0,
   level: 1,
+  hp: 5,
+  seed: '',
 }
 try {
   Object.assign(cfg, JSON.parse(localStorage.getItem('tank-options-v2')))
 } catch {}
+if (!cfg.name || cfg.name === 'Chỉ huy') cfg.name = randomName()
+if (!Number.isInteger(cfg.hp) || cfg.hp < 3 || cfg.hp > 15) cfg.hp = 5
+
+for (const [key, lo, hi] of [
+  ['zoom', 75, 160],
+  ['stick', 70, 145],
+  ['volume', 0, 100],
+  ['music', 0, 100],
+  ['sfx', 0, 100],
+])
+  cfg[key] = Math.min(
+    hi,
+    Math.max(lo, Number.isFinite(cfg[key]) ? cfg[key] : 100),
+  )
+const sound = soundSystem(cfg)
 let s,
   id,
   local,
   ws,
   code = '',
   view = '',
-  ac,
   prev = '',
   a = null,
   x = 0,
   y = 0,
+  firing = false,
   keys = new Set(),
   toastTimer,
   countdown,
-  token = 0
+  token = 0,
+  lastDelayNum = 0,
+  fightBannerUntil = 0,
+  qrStream = null,
+  qrTimer = 0
+
 const safe = (v) => String(v).replace(/[&<>"']/g, '')
 const act = (key, text, ic = '', gold = false) =>
   '<button id="' +
@@ -53,16 +87,30 @@ const act = (key, text, ic = '', gold = false) =>
   icon(ic) +
   text +
   '</button>'
-const bind = (id, fn) => ($(id).onclick = fn)
+const bind = (id, fn) => {
+  const el = $(id)
+  if (el) el.onclick = fn
+}
 const template = () =>
-  '<label for="nickname">Tên chỉ huy</label><input id="nickname" maxlength="16" value="' +
+  '<label for="nickname">Tên chỉ huy</label><div class="inputRow"><input id="nickname" maxlength="16" value="' +
   safe(cfg.name) +
-  '" autocomplete="off">'
+  '" autocomplete="off"><button type="button" id="rollName" class="square diceBtn" title="Đổi tên ngẫu nhiên" aria-label="Đổi tên ngẫu nhiên">' +
+  icon('dice') +
+  '</button></div>'
+function bindDice() {
+  bind('rollName', () => {
+    const input = $('nickname')
+    if (input) {
+      input.value = randomName()
+      input.focus()
+    }
+  })
+}
 function saveName() {
+  const el = $('nickname')
+  if (!el) return
   cfg.name =
-    $('nickname')
-      .value.replace(/[^\p{L}\p{M}\p{N} _.-]/gu, '')
-      .trim() || 'Chỉ huy'
+    el.value.replace(/[^\p{L}\p{M}\p{N} _.-]/gu, '').trim() || randomName()
   save()
   if (s) send({ cmd: 'name', name: cfg.name })
 }
@@ -72,39 +120,55 @@ function save() {
   } catch {}
   $('nick').textContent = cfg.name
   $('audio').innerHTML = icon(cfg.mute || !cfg.volume ? 'volume-x' : 'volume-3')
-  $('pad').hidden = !cfg.pads
+  applyControls()
   $('sparks').hidden = !cfg.fx || !$('battle').hidden
+  document.body.classList.toggle('lowfx', lowEnd || !cfg.fx)
 }
-function audio() {
-  if (!window.AudioContext) return
-  ac ??= new AudioContext()
-  if (ac.state === 'suspended') ac.resume().catch(() => {})
+function applyControls() {
+  $('pad').hidden = !cfg.pads
+  $('battle').style.setProperty('--stick', cfg.stick / 100)
+  sound.configure()
 }
-function beep(f = 510, d = 0.08, power = 0.16) {
-  if (!ac || cfg.mute || !cfg.volume || ac.state !== 'running') return
-  const o = ac.createOscillator(),
-    v = ac.createGain(),
-    t = ac.currentTime
-  o.type = 'triangle'
-  o.frequency.value = f
-  o.frequency.exponentialRampToValueAtTime(f * 0.22, t + d)
-  v.gain.value = (power * cfg.volume) / 100
-  v.gain.exponentialRampToValueAtTime(0.0001, t + d)
-  o.connect(v).connect(ac.destination)
-  o.start()
-  o.stop(t + d)
-}
-document.addEventListener('pointerdown', audio)
+document.addEventListener('pointerdown', sound.resume)
+document.addEventListener('touchend', sound.resume, { passive: true })
 document.addEventListener('click', (e) => {
-  if (e.target.closest('button')) beep()
+  if (e.target.closest('button')) sound.play('tap', 0.5)
 })
+const rotate = $('rotate')
+const portrait = matchMedia('(orientation:portrait) and (pointer:coarse)')
+rotate.oncancel = (e) => e.preventDefault()
+function checkRotation() {
+  if (portrait.matches) {
+    if (rotate.open) return
+    releaseInput()
+    if (local && s?.run && !s.pause && !view) pause()
+    rotate.showModal()
+    stopLoop()
+  } else if (rotate.open) {
+    rotate.close()
+    if (s && !s.pause && !s.pick && !s.end) startLoop()
+  }
+  sound.visibility(document.hidden || portrait.matches)
+}
+portrait.addEventListener('change', checkRotation)
+function stopQR() {
+  clearTimeout(qrTimer)
+  qrTimer = 0
+  if (qrStream) {
+    for (const tr of qrStream.getTracks()) tr.stop()
+    qrStream = null
+  }
+}
+
 function hide() {
-  panel.close()
+  stopQR()
+  if (panel.open) panel.close()
   view = ''
   clearInterval(countdown)
   panel.innerHTML = ''
 }
 function modal(page, title, body, close = hide, wide = false) {
+  stopQR()
   clearInterval(countdown)
   view = page
   panel.dataset.page = page
@@ -125,8 +189,13 @@ function modal(page, title, body, close = hide, wide = false) {
     e.preventDefault()
     close?.()
   }
-  if (!panel.open) panel.showModal()
+  if (!panel.open) {
+    if (rotate.open) rotate.close()
+    panel.showModal()
+    if (portrait.matches) rotate.showModal()
+  }
   panel.scrollTop = 0
+  bindDice()
 }
 function toast(text) {
   clearTimeout(toastTimer)
@@ -141,7 +210,12 @@ ononline = onoffline = status
 status()
 for (let el of document.querySelectorAll('[data-i]'))
   el.innerHTML = icon(el.dataset.i)
-for (let i = 0; i < 32; i++) {
+const sparkCount = lowEnd
+  ? 10
+  : matchMedia('(pointer:coarse)').matches
+    ? 16
+    : 30
+for (let i = 0; i < sparkCount; i++) {
   let e = document.createElement('i')
   e.style.cssText =
     'left:' +
@@ -154,6 +228,22 @@ for (let i = 0; i < 32; i++) {
   $('sparks').append(e)
 }
 save()
+
+// Subtle GPU-composited parallax on welcome screen (desktop only).
+if (!lowEnd && matchMedia('(hover:hover)').matches) {
+  window.addEventListener(
+    'pointermove',
+    (e) => {
+      if ($('home').hidden) return
+      const rx = (e.clientX / window.innerWidth - 0.5) * -14
+      const ry = (e.clientY / window.innerHeight - 0.5) * -10
+      $('scene').style.setProperty('--px', rx.toFixed(1) + 'px')
+      $('scene').style.setProperty('--py', ry.toFixed(1) + 'px')
+    },
+    { passive: true },
+  )
+}
+
 bind('profile', () => {
   modal('profile', 'Hồ sơ', template() + act('ok', 'Lưu', 'check', true))
   bind('ok', () => {
@@ -179,25 +269,78 @@ bind('full', async () => {
   }
 })
 function settings(back = hide) {
+  const sliders = [
+    ['zoom', 'focus', 'Thu phóng', 75, 160, 5],
+    ['stick', 'joystick', 'Cỡ cần lái', 70, 145, 5],
+    ['hp', 'heart', 'Máu khởi điểm', 3, 15, 1],
+    ['volume', 'volume-3', 'Âm lượng', 0, 100, 1],
+    ['music', 'music', 'Nhạc nền', 0, 100, 1],
+    ['sfx', 'bomb', 'Hiệu ứng âm thanh', 0, 100, 1],
+  ]
+  const before = { ...cfg }
+  function cancel() {
+    Object.assign(cfg, before)
+    applyControls()
+    back()
+  }
   modal(
     'options',
     'Cài đặt',
     template() +
-      '<br><br><div class="line"><label for="volume">Âm thanh</label><input id="volume" type="range" value="' +
-      (cfg.mute ? 0 : cfg.volume) +
-      '"><output id="vol"></output></div>' +
-      '<div class="line"><label for="fx">Hiệu ứng & rung màn hình</label><input id="fx" type="checkbox"></div><div class="line"><label for="pads">Cần điều khiển cảm ứng</label><input id="pads" type="checkbox"></div><p>Xe tự bắn theo hướng nòng pháo. Các cài đặt được lưu trên thiết bị này.</p>' +
-      act('ok', 'Lưu cài đặt', 'check', true),
-    back,
+      '<div class="settingsGrid">' +
+      sliders
+        .map(
+          ([key, ic, title, min, max, step]) =>
+            '<div class="setting"><label for="set-' +
+            key +
+            '">' +
+            icon(ic) +
+            title +
+            '<output id="' +
+            key +
+            'Out"></output></label><input type="range" id="set-' +
+            key +
+            '" min="' +
+            min +
+            '" max="' +
+            max +
+            '" step="' +
+            step +
+            '" value="' +
+            cfg[key] +
+            '"></div>',
+        )
+        .join('') +
+      '<div class="line"><label for="fx">' +
+      icon('zap') +
+      'Rung & hiệu ứng</label><input id="fx" type="checkbox"></div><div class="line"><label for="pads">' +
+      icon('gamepad') +
+      'Cần cảm ứng</label><input id="pads" type="checkbox"></div></div>' +
+      act('ok', 'Lưu', 'check', true),
+    cancel,
+    true,
   )
-  $('vol').value = $('volume').value + '%'
-  $('volume').oninput = (e) => ($('vol').value = e.target.value + '%')
-  for (let k of ['fx', 'pads']) $(k).checked = cfg[k]
+  for (const [key] of sliders) {
+    const el = $('set-' + key)
+    $(key + 'Out').value = cfg[key] + (key === 'hp' ? '' : '%')
+    el.oninput = () => {
+      cfg[key] = +el.value
+      if (['music', 'volume', 'sfx'].includes(key)) cfg.mute = false
+      $(key + 'Out').value = el.value + (key === 'hp' ? '' : '%')
+      applyControls()
+      if (key === 'zoom' && s && loaded) draw(c, s, id, cfg.fx, cfg.zoom)
+    }
+    if (key === 'sfx') el.onchange = () => sound.play('cannon', 0.6)
+  }
+  for (const k of ['fx', 'pads']) {
+    $(k).checked = cfg[k]
+    $(k).onchange = () => {
+      cfg[k] = $(k).checked
+      applyControls()
+    }
+  }
   bind('ok', () => {
-    cfg.volume = +$('volume').value
-    cfg.mute = !cfg.volume
-    cfg.fx = $('fx').checked
-    cfg.pads = $('pads').checked
+    if (!cfg.volume) cfg.mute = true
     saveName()
     back()
   })
@@ -210,16 +353,15 @@ bind(
       'guide',
       'Hướng dẫn',
       `
- <p><strong>Máy tính</strong> · Lái xe bằng WASD, xoay pháo bằng phím mũi tên hoặc chuột. Giữ hai phím để ngắm chéo. Nhấn Esc để mở menu.</p>
- <p><strong>Điện thoại</strong> · Xoay ngang để nhìn rõ hơn. Cần trái di chuyển, cần phải ngắm. Xe tự bắn cả khi thả tay.</p>
- <p><strong>Phòng thủ</strong> · Giữ căn cứ xanh trong 5 đợt. Xe đỏ có sừng chuyên công thành. Tia đỏ báo địch sắp bắn. Đạn xuyên mặt nước nhưng bị đá và thép chặn.</p>
- <p><strong>Sinh tồn</strong> · Không có căn cứ. Trụ càng lâu càng tốt. Chơi đơn được chọn nâng cấp sau mỗi đợt.</p>
- <p><strong>Tiếp tế</strong> · Kiện xanh lá hồi giáp, thẻ sét giúp bắn nhanh, quả cầu xanh dương tạo khiên. Đồng đội hồi sinh ở đợt tiếp theo.</p>
- <p><strong>Battle Royale</strong> · Bấm Q để dùng kỹ năng. Bụi rậm che xe với đối thủ cách hơn 3 ô. Rương đỏ có thể gây bất lợi. Kiện thả dù hồi giáp và tạo khiên. Nhấn 1–3 để chọn thẻ tím.</p>
- <p><strong>Chơi cùng bạn</strong> · Tạo phòng rồi chia sẻ mã, link hoặc QR. Chủ phòng bắt đầu và tạm dừng trận.</p>
+ <p><strong>Máy tính</strong> · Lái xe bằng WASD, xoay pháo bằng phím mũi tên hoặc chuột. Trong sân tập, giữ Space, phím mũi tên hoặc chuột trái để bắn bia. Nhấn Esc để mở menu.</p>
+ <p><strong>Điện thoại</strong> · Xoay ngang để chơi. Cần trái di chuyển, cần phải ngắm. Xe tự bắn cả khi thả tay.</p>
+ <p><strong>Môi trường & Seed</strong> · 6 môi trường có hiệu ứng riêng (Băng giảm tốc, Đêm cần đèn pha, Đầm lầy giảm hồi chiêu, Núi lửa tăng sát thương, Hẻm đá đạn nhanh hơn). Nhập Seed bất kỳ để tạo hoặc chia sẻ cùng một địa hình.</p>
+ <p><strong>Battle Royale (2–10 người)</strong> · Trong sân tập, kéo cần ngắm để bắn bia. Vòng bo thu chậm hơn và có 30% khả năng lệch tâm. Bấm Q dùng kỹ năng, 1–3 chọn thẻ tím. Kiện thả dù tồn tại vĩnh viễn đến khi được nhặt.</p>
+ <p><strong>Chơi cùng bạn</strong> · Tạo phòng rồi chia sẻ mã, link hoặc quét QR. Trong co-op, bấm V hoặc biểu tượng ăng-ten để gọi hỗ trợ.</p>
  ` + act('got', 'Đã hiểu', 'check', true),
     ) || bind('got', hide),
 )
+
 function config(online) {
   if (!online && cfg.mode === 2) cfg.mode = 0
   const choice = (k, v, title, ic = '') =>
@@ -238,32 +380,57 @@ function config(online) {
       choice('mode', 0, modes[0], 'shield') +
       choice('mode', 1, modes[1], 'skull') +
       (online ? choice('mode', 2, modes[2], 'target') : '') +
-      '</div><p id="mission"></p><div class="eyebrow">Chiến trường</div><div class="row">' +
-      names
+      '</div><p id="mission"></p><div class="eyebrow">Chiến trường</div><div class="mapGrid">' +
+      biomes
         .map(
-          (n, i) =>
+          (b, i) =>
             '<button class="map" data-key="map" data-v="' +
             i +
             '"><canvas id="preview' +
             i +
-            '"></canvas>' +
-            n +
-            '</button>',
+            '"></canvas><span>' +
+            b.name +
+            '</span></button>',
         )
         .join('') +
-      '</div><div id="levelTitle" class="eyebrow">Độ khó</div><div class="row">' +
+      '<button class="map randomTile" data-key="map" data-v="' +
+      biomes.length +
+      '"><div class="randArt">' +
+      icon('dice') +
+      '</div><span>Ngẫu nhiên</span></button></div><p id="envDesc" class="envDesc"></p>' +
+      '<div class="seedRow"><div><label for="seedInput">Mã bản đồ</label><div class="inputRow"><input id="seedInput" maxlength="14" placeholder="Tự động" value="' +
+      safe(cfg.seed || '') +
+      '" autocomplete="off"><button type="button" id="rollSeed" class="square diceBtn" title="Tạo seed ngẫu nhiên" aria-label="Tạo seed ngẫu nhiên">' +
+      icon('dice') +
+      '</button></div></div><div><label for="cfgHp">Máu · <b id="cfgHpVal">' +
+      cfg.hp +
+      '</b></label><input id="cfgHp" type="range" min="3" max="15" value="' +
+      cfg.hp +
+      '"></div></div>' +
+      '<div id="levelTitle" class="eyebrow">Độ khó</div><div class="row">' +
       levels.map((n, i) => choice('level', i, n)).join('') +
       '</div>' +
       (online ? template() : '') +
       act(
         'go',
-        online ? 'Tạo phòng chờ' : 'Xuất trận',
+        online ? 'Tạo phòng' : 'Xuất trận',
         online ? 'users' : 'play',
         true,
       ),
     hide,
     true,
   )
+  let previewKey = ''
+  function drawPreviews() {
+    const seed = normalizeSeed($('seedInput')?.value || '')
+    const k = cfg.mode + '|' + seed
+    if (k === previewKey) return
+    previewKey = k
+    ready.then(() => {
+      if (view === 'config')
+        biomes.forEach((_, i) => preview($('preview' + i), i, cfg.mode, seed))
+    })
+  }
   function refresh() {
     for (let el of panel.querySelectorAll('[data-key]')) {
       el.classList.toggle('active', cfg[el.dataset.key] === +el.dataset.v)
@@ -274,26 +441,40 @@ function config(online) {
       }
     }
     const mission = $('mission')
-    const needsPreview = mission.dataset.mode !== String(cfg.mode)
-    mission.dataset.mode = cfg.mode
-    $('mission').textContent =
-      (cfg.mode
-        ? 'Không có căn cứ. Chống lại các đợt xe tăng vô hạn.'
-        : 'Bảo vệ căn cứ qua 5 đợt tấn công.') +
-      (online ? ' Tối đa 4 người.' : ' Chọn nâng cấp sau mỗi đợt.')
+    mission.textContent =
+      cfg.mode === 2 ? '2–10 người' : online ? '1–4 người' : ''
     $('levelTitle').hidden = $('levelTitle').nextElementSibling.hidden =
       cfg.mode === 2
-    if (cfg.mode === 2)
-      mission.textContent =
-        '2–10 người · Chọn xe ở phòng chờ, né vòng bo và là người cuối cùng sống sót.'
-    if (needsPreview)
-      ready.then(() => {
-        if (view === 'config')
-          names.forEach((_, i) => preview($('preview' + i), i, cfg.mode))
-      })
+    $('envDesc').textContent =
+      cfg.map === biomes.length
+        ? 'Ngẫu nhiên'
+        : [
+            'Rừng rậm',
+            'Đạn +12%',
+            'Tốc độ −15%',
+            'Tầm nhìn hẹp',
+            'Hồi chiêu −15%',
+            'Sát thương +12%',
+          ][cfg.map]
+    drawPreviews()
+  }
+  $('seedInput').oninput = () => {
+    $('seedInput').value = normalizeSeed($('seedInput').value)
+    cfg.seed = $('seedInput').value
+    drawPreviews()
+  }
+  bind('rollSeed', () => {
+    cfg.seed = randomSeed()
+    $('seedInput').value = cfg.seed
+    drawPreviews()
+  })
+  $('cfgHp').oninput = (e) => {
+    cfg.hp = +e.target.value
+    $('cfgHpVal').textContent = cfg.hp
   }
   refresh()
   bind('go', () => {
+    cfg.seed = normalizeSeed($('seedInput').value)
     if (online) {
       saveName()
       connect(fresh(), true)
@@ -306,22 +487,114 @@ function config(online) {
 bind('solo', () => config(false))
 bind('create', () => config(true))
 bind('enter', () => entry())
+
+function extractRoomCode(raw) {
+  if (!raw) return ''
+  try {
+    const u = new URL(raw)
+    const r = u.searchParams.get('room')
+    if (r)
+      return r
+        .toUpperCase()
+        .replace(/[^A-Z2-9]/g, '')
+        .slice(0, 6)
+  } catch {}
+  const m = String(raw)
+    .toUpperCase()
+    .match(/[A-Z2-9]{6}/)
+  return m ? m[0] : ''
+}
+
+async function startQRScanner(onCode) {
+  stopQR()
+  const box = $('qrScanBox')
+  const msg = $('invalid')
+  if (!navigator.mediaDevices?.getUserMedia) {
+    msg.textContent =
+      'Thiết bị không hỗ trợ camera. Hãy nhập mã phòng hoặc dán link.'
+    return
+  }
+  if (!('BarcodeDetector' in window)) {
+    msg.textContent =
+      'Trình duyệt chưa hỗ trợ quét QR trực tiếp. Hãy dùng camera máy để mở link QR hoặc nhập mã 6 ký tự.'
+    return
+  }
+  try {
+    msg.textContent = ''
+    box.hidden = false
+    const video = $('qrVideo')
+    qrStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'environment' },
+    })
+    video.srcObject = qrStream
+    await video.play()
+    const detector = new window.BarcodeDetector({ formats: ['qr_code'] })
+    const scan = async () => {
+      if (!qrStream) return
+      try {
+        const list = await detector.detect(video)
+        for (const item of list) {
+          const found = extractRoomCode(item.rawValue)
+          if (/^[A-Z2-9]{6}$/.test(found)) {
+            stopQR()
+            box.hidden = true
+            onCode(found)
+            return
+          }
+        }
+      } catch {}
+      qrTimer = setTimeout(scan, 180)
+    }
+    scan()
+  } catch {
+    stopQR()
+    box.hidden = true
+    msg.textContent =
+      'Không mở được camera. Hãy cấp quyền camera hoặc nhập mã phòng.'
+  }
+}
+
 function entry(value = '') {
   modal(
     'enter',
     'Vào phòng',
     template() +
-      '<label for="code">Mã phòng · 6 ký tự</label><input id="code" autocomplete="off" placeholder="ABC234" maxlength="6" value="' +
+      '<label for="code">Mã phòng hoặc link</label><div class="inputRow"><input id="code" autocomplete="off" placeholder="ABC234" maxlength="64" value="' +
       safe(value) +
-      '"><p id="invalid"></p>' +
+      '"><button type="button" id="scanQR" class="square diceBtn" title="Quét mã QR" aria-label="Quét mã QR">' +
+      icon('scan-line') +
+      '</button></div>' +
+      '<div id="qrScanBox" class="qrScanBox" hidden><video id="qrVideo" playsinline muted></video><div class="qrFrame"></div><button type="button" id="stopQR" class="option">Đóng camera</button></div>' +
+      '<p id="invalid"></p>' +
       act('go', 'Tham gia', 'login', true),
   )
   const codebox = $('code')
   codebox.oninput = () => {
-    codebox.value = codebox.value.toUpperCase().replace(/[^A-Z2-9]/g, '')
+    const raw = codebox.value.trim()
+    if (raw.includes('room=')) {
+      const parsed = extractRoomCode(raw)
+      if (parsed) codebox.value = parsed
+    } else {
+      codebox.value = raw
+        .toUpperCase()
+        .replace(/[^A-Z2-9]/g, '')
+        .slice(0, 6)
+    }
   }
+  bind('scanQR', () =>
+    startQRScanner((found) => {
+      codebox.value = found
+      saveName()
+      connect(found)
+    }),
+  )
+  bind('stopQR', () => {
+    stopQR()
+    $('qrScanBox').hidden = true
+  })
   bind('go', () => {
-    const key = codebox.value.trim().toUpperCase()
+    const key =
+      extractRoomCode(codebox.value) || codebox.value.trim().toUpperCase()
     if (!/^[A-Z2-9]{6}$/.test(key)) {
       $('invalid').textContent = 'Nhập đủ 6 ký tự từ A–Z hoặc 2–9.'
       return
@@ -344,7 +617,14 @@ function send(k) {
   else if (ws?.readyState === 1) ws.send(data)
 }
 function options() {
-  send({ cmd: 'config', level: cfg.level, map: cfg.map, mode: cfg.mode })
+  send({
+    cmd: 'config',
+    level: cfg.level,
+    map: cfg.map,
+    mode: cfg.mode,
+    hp: cfg.hp,
+    seed: cfg.seed || randomSeed(),
+  })
 }
 function solo() {
   local = { clients: new Map(), local: true }
@@ -356,20 +636,90 @@ function solo() {
   s.host = id
   play()
 }
+
+// Uncapped requestAnimationFrame loop (60/120/144/240+ FPS) with fixed 30Hz physics accumulator for solo.
+let raf = 0,
+  simAccum = 0,
+  lastLoopAt = 0,
+  fpsFrames = 0,
+  fpsAt = 0
+function stopLoop() {
+  if (raf) {
+    cancelAnimationFrame(raf)
+    raf = 0
+  }
+  lastLoopAt = 0
+  simAccum = 0
+}
+function startLoop() {
+  if (raf || rotate.open || document.hidden) return
+  lastLoopAt = performance.now()
+  fpsAt = lastLoopAt
+  fpsFrames = 0
+  const step = (now) => {
+    raf = 0
+    if (
+      !s ||
+      $('battle').hidden ||
+      document.hidden ||
+      s.end ||
+      s.pause ||
+      s.pick
+    )
+      return
+    const dt = Math.min(0.1, Math.max(0, (now - lastLoopAt) / 1000))
+    lastLoopAt = now
+    if (local && s.run) {
+      simAccum += dt
+      let steps = 0
+      while (simAccum >= 1 / 30 && steps < 4) {
+        input()
+        tick(local)
+        simAccum -= 1 / 30
+        steps++
+      }
+      if (steps) updateHUD()
+    } else {
+      input()
+    }
+    if (loaded) draw(c, s, id, cfg.fx, cfg.zoom)
+    fpsFrames++
+    if (now - fpsAt >= 500) {
+      const fps = Math.round((fpsFrames * 1000) / (now - fpsAt))
+      setText($('fps'), fps + ' FPS')
+      fpsFrames = 0
+      fpsAt = now
+    }
+    if (fightBannerUntil && now > fightBannerUntil) {
+      fightBannerUntil = 0
+      if (!s.delay) $('countdown').hidden = true
+    }
+    raf = requestAnimationFrame(step)
+  }
+  raf = requestAnimationFrame(step)
+}
+
 function home(message = '') {
+  sound.setScene(-1)
+  stopLoop()
   token++
   ws?.close()
   local = ws = s = null
   code = ''
+  lastDelayNum = 0
+  fightBannerUntil = 0
   resetInput()
   hide()
   $('home').hidden = false
   $('scene').hidden = false
   $('sparks').hidden = !cfg.fx
   $('battle').hidden = true
+  leaveWarmup()
+  $('countdown').hidden = true
   history.replaceState(null, '', '/')
   if (message) toast(message)
 }
+
 function connect(room, create = false) {
   if (!navigator.onLine) {
     home('Đang ngoại tuyến. Bạn vẫn có thể chơi đơn.')
@@ -399,13 +749,17 @@ function connect(room, create = false) {
     clearTimeout(timeout)
     const old = s
     state.walls ??= old?.walls
-    state.bushes ??= old?.bushes
+    if (state.mode === 2 && !state.warmup) state.bushes ??= old?.bushes
     s = state
     if (!s.run && !s.end) {
-      if (view !== 'garage') lobby()
+      if (!old?.warmup) sound.setScene(-1)
+      enterWarmup()
+      updateHUD()
       return
     }
-    if (!old?.run && s.run) play()
+    if (!old?.run && s.run) {
+      play()
+    }
     if (old?.host !== s.host && (s.pause || s.end)) view = ''
     if (!old?.pause && s.pause && view === 'pause') view = ''
     if (old?.pause && !s.pause && ['pause', 'options', 'invite'].includes(view))
@@ -427,22 +781,129 @@ function connect(room, create = false) {
     )
   }
 }
+
+let rosterKey = ''
+function enterWarmup() {
+  const br = s.mode === 2,
+    host = s.host === id
+  if ($('warmupBar').hidden) {
+    hide()
+    resetInput()
+    $('home').hidden = $('scene').hidden = $('sparks').hidden = true
+    $('battle').hidden = false
+    $('battle').classList.add('training')
+    document.querySelector('.score i').innerHTML = icon('crosshair')
+    $('warmupBar').hidden = false
+    $('warmupBar').innerHTML =
+      '<div class="practiceRoster"><button id="openLobby" aria-expanded="false">' +
+      icon('users') +
+      '<span id="warmupInfo"></span>' +
+      icon('chevron-right') +
+      '</button><div id="team" hidden></div></div>' +
+      '<div class="practiceShare"><button id="bigQR" title="Phóng to mã QR" aria-label="Phóng to mã QR"><canvas class="qr" id="qr"></canvas></button><button id="copy" title="Sao chép liên kết"><strong class="roomCode">' +
+      code +
+      '</strong>' +
+      icon('copy') +
+      '</button></div>' +
+      '<div class="practiceActions"><button class="square" id="leave" title="Rời phòng" aria-label="Rời phòng">' +
+      icon('arrow-left') +
+      '</button>' +
+      '<button class="option" id="garage">' +
+      icon('warehouse') +
+      'Đổi xe</button>' +
+      '<button class="option gold" id="start">' +
+      icon('play') +
+      '<span id="startLabel"></span></button></div>'
+    $('share').hidden = $('ping').hidden = true
+    $('pause').innerHTML = icon('gear')
+    $('pause').setAttribute('aria-label', 'Cài đặt')
+    rosterKey = ''
+    shareLink()
+    bind('leave', () => home())
+    bind('openLobby', () => {
+      $('team').hidden = !$('team').hidden
+      $('openLobby').setAttribute('aria-expanded', !$('team').hidden)
+    })
+    bind('bigQR', () => {
+      releaseInput()
+      invite(hide)
+    })
+    bind('garage', () => {
+      releaseInput()
+      garage()
+    })
+    bind('start', () => {
+      releaseInput()
+      send({ cmd: 'start' })
+    })
+    startLoop()
+  }
+  const me = s.players.find((p) => p.id === id)
+  const key = [
+    s.mode,
+    s.host,
+    s.map,
+    ...s.players.flatMap((p) => [p.id, p.name, p.kind, p.practice]),
+  ].join('|')
+  if (rosterKey === key) return
+  rosterKey = key
+  $('hudTank').style.backgroundPosition = spritePosition(br ? me.kind : 0)
+  setText(
+    $('warmupInfo'),
+    'Phòng chờ · ' + s.players.length + '/' + (br ? 10 : 4),
+  )
+  $('team').innerHTML =
+    '<small>' +
+    modes[s.mode] +
+    ' · ' +
+    biome(s.map).name +
+    '</small>' +
+    [...s.players]
+      .sort((a, b) => b.practice - a.practice)
+      .map(
+        (p) =>
+          '<div class="slot">' +
+          unitArt(br ? p.kind : p.id === id ? 0 : 1) +
+          '<span>' +
+          safe(p.name) +
+          '</span>' +
+          (p.id === s.host ? icon('crown') : '') +
+          '<small>' +
+          (p.practice || 0) +
+          '</small></div>',
+      )
+      .join('')
+  $('garage').hidden = !br
+  $('start').hidden = !host
+  $('start').disabled = br && s.players.length < 2
+  setText($('startLabel'), $('start').disabled ? 'Chờ thêm 1 người' : 'Bắt đầu')
+  setText($('kills'), me.practice || 0)
+}
+function leaveWarmup() {
+  $('battle').classList.remove('training')
+  document.querySelector('.score i').innerHTML = icon('skull')
+  $('warmupBar').hidden = true
+  $('warmupBar').replaceChildren()
+  $('pause').innerHTML = icon('pause-solid')
+  $('pause').setAttribute('aria-label', 'Tạm dừng')
+}
 function shareBox() {
   return (
-    '<div class="center"><canvas class="qr" id="qr"></canvas><div>Mã phòng</div><div class="roomCode">' +
+    '<div class="center"><canvas class="qr" id="inviteQR"></canvas><div>Mã phòng</div><div class="roomCode">' +
     code +
     '</div>' +
-    act('copy', 'Sao chép link', 'copy') +
+    act('copyInvite', 'Sao chép link', 'copy') +
     '</div>'
   )
 }
-function shareLink() {
+function shareLink(invite = false) {
+  const copy = invite ? 'copyInvite' : 'copy'
   const link = location.origin + '/?room=' + code
   const qr = qrcode(0, 'M')
   qr.addData(link)
   qr.make()
   const n = qr.getModuleCount(),
-    canvas = $('qr')
+    canvas = $(invite ? 'inviteQR' : 'qr')
   canvas.width = canvas.height = (n + 8) * 6
   const g = canvas.getContext('2d')
   g.fillStyle = 'white'
@@ -451,10 +912,11 @@ function shareLink() {
   for (let i = 0; i < n; i++)
     for (let j = 0; j < n; j++)
       if (qr.isDark(i, j)) g.fillRect((j + 4) * 6, (i + 4) * 6, 6, 6)
-  bind('copy', async () => {
+  bind(copy, async () => {
     try {
       await navigator.clipboard.writeText(link)
-      $('copy').textContent = 'Đã sao chép'
+      if (invite && $('copyInvite')) $('copyInvite').textContent = 'Đã sao chép'
+      else toast('Đã sao chép link')
     } catch {
       window.prompt('Sao chép đường dẫn', link)
     }
@@ -466,9 +928,11 @@ const unitArt = (i) =>
   '<span aria-hidden="true" class="unitArt" style="background-position:' +
   spritePosition(i) +
   '"></span>'
+
 function garage() {
   const me = s.players.find((p) => p.id === id)
   let kind = me.kind ?? 0
+  const hpScale = (s.hp || 5) / 5
   modal(
     'garage',
     'Chọn chiến xa',
@@ -486,7 +950,7 @@ function garage() {
         .join('') +
       '</div><div class="spec" id="spec"></div>' +
       act('choose', 'Xác nhận xe', 'check', true),
-    lobby,
+    hide,
     true,
   )
   function select(i) {
@@ -509,7 +973,12 @@ function garage() {
         .map(
           (v, j) =>
             '<div><b>' +
-            [u.h, u.speed, (30 / u.reload).toFixed(1), u.dmg][j] +
+            [
+              Math.round(u.h * hpScale),
+              u.speed,
+              (30 / u.reload).toFixed(1),
+              u.dmg,
+            ][j] +
             '</b><br>' +
             v +
             '</div>',
@@ -521,100 +990,50 @@ function garage() {
   select(kind)
   bind('choose', () => {
     send({ cmd: 'choose', kind })
-    lobby()
+    hide()
   })
 }
-function lobby() {
-  $('battle').hidden = true
-  $('home').hidden = false
-  $('scene').hidden = false
-  const br = s.mode === 2,
-    cap = br ? 10 : 4,
-    me = s.players.find((p) => p.id === id)
 
-  const host = id === s.host
-  modal(
-    'lobby',
-    'Phòng chờ · ' + s.players.length + '/' + cap,
-    '<div class="lobby"><div><div class="location terrain' +
-      s.map +
-      '"><strong>' +
-      names[s.map] +
-      '</strong><span>' +
-      modes[s.mode] +
-      ' · ' +
-      (br ? '2–10 người' : levels[s.level]) +
-      '</span></div>' +
-      '<div class="roster">' +
-      s.players
-        .map(
-          (p) =>
-            '<div class="slot">' +
-            unitArt(br ? p.kind : p.id === id ? 0 : 1) +
-            '<span>' +
-            safe(p.name) +
-            (p.id === id ? ' (bạn)' : '') +
-            '</span>' +
-            (p.id === s.host
-              ? '<i title="Chủ phòng">' + icon('crown') + '</i>'
-              : '') +
-            (br ? '<small>' + fleet[p.kind].name + '</small>' : '') +
-            '</div>',
-        )
-        .join('') +
-      (s.players.length < cap
-        ? '<div class="slot empty">' +
-          icon('user-plus') +
-          'Mời thêm bạn bằng mã hoặc QR</div>'
-        : '') +
-      '</div></div>' +
-      shareBox() +
-      '</div>' +
-      (br
-        ? '<p class="hint">Ẩn trong bụi rậm để phục kích. Dùng kỹ năng bằng phím Q hoặc nút trên màn hình.</p>'
-        : '') +
-      '<div class="lobbyActions">' +
-      act('leave', 'Rời phòng', 'arrow-left') +
-      (br ? act('garage', 'Đổi xe', 'warehouse') : '') +
-      (host
-        ? act('start', 'Bắt đầu trận', 'play', true)
-        : '<div class="waiting">Đợi chủ phòng bắt đầu…</div>') +
-      '</div>',
-    () => home(),
-    true,
-  )
-  shareLink()
-  bind('leave', () => home())
-  if (br) {
-    panel.classList.add('brLobby')
-    bind('garage', garage)
-    if (host && s.players.length < 2) {
-      $('start').disabled = true
-      $('start').textContent = 'Cần ít nhất 2 người'
-    }
-  } else panel.classList.remove('brLobby')
-  if (host) bind('start', () => send({ cmd: 'start' }))
-}
 function play() {
+  sound.setScene(s.map)
   hide()
   resetInput()
+  lastDelayNum = 0
+  fightBannerUntil = 0
   $('home').hidden = $('scene').hidden = $('sparks').hidden = true
   $('battle').hidden = false
-  $('share').hidden = !!local || s.mode === 2
+  leaveWarmup()
+  $('ping').hidden = $('share').hidden = !!local || s.mode === 2
   $('hudTank').style.backgroundPosition = spritePosition(
     s.mode === 2 ? s.players.find((p) => p.id === id).kind : 0,
   )
   ready.then(() => {
-    if (s) render()
+    if (s) {
+      render()
+      startLoop()
+    }
   })
 }
+function releaseInput() {
+  resetInput()
+  if (s?.run || s?.warmup) send({})
+}
 function resetInput() {
+  for (const pad of [$('move'), $('aim')]) {
+    if (pad.pointer != null && pad.hasPointerCapture(pad.pointer))
+      pad.releasePointerCapture(pad.pointer)
+    pad.firstChild.style.transform = ''
+  }
+
   x = y = 0
   a = null
+  firing = false
   keys.clear()
+  lastAim = -Infinity
   prev = ''
 }
 function paused() {
+  if (s.pause) sound.suspend(true)
   const host = s.host === id
   modal(
     'pause',
@@ -622,14 +1041,15 @@ function paused() {
     '<p>' +
       modes[s.mode] +
       ' · ' +
-      names[s.map] +
+      biome(s.map).name +
+      (s.seed ? ' · Seed ' + safe(s.seed) : '') +
       ' · ' +
       (s.mode === 2 ? '2–10 người' : levels[s.level]) +
       '</p>' +
       (host || !s.pause
         ? act('resume', 'Tiếp tục', 'play', true)
         : '<p>Đang chờ chủ phòng tiếp tục…</p>') +
-      (!local ? act('invite', 'Mời bạn', 'qr-code') : '') +
+      (!local && s.mode !== 2 ? act('invite', 'Mời bạn', 'qr-code') : '') +
       act('opts', 'Cài đặt', 'gear') +
       act('leave', local ? 'Về màn hình chính' : 'Rời phòng', 'arrow-left'),
     host || !s.pause ? resume : null,
@@ -640,6 +1060,7 @@ function paused() {
       if (!local) return
     }
     hide()
+    startLoop()
   }
   if ($('resume')) bind('resume', resume)
   if (!local) bind('invite', () => invite(paused))
@@ -647,6 +1068,11 @@ function paused() {
   bind('leave', () => home())
 }
 function pause() {
+  if (s?.warmup) {
+    releaseInput()
+    settings()
+    return
+  }
   if (!s?.run || s.end || s.pick) return
   resetInput()
   send({})
@@ -659,73 +1085,143 @@ function pause() {
 bind('pause', pause)
 function invite(back) {
   modal('invite', 'Mời bạn', shareBox(), back)
-  shareLink()
+  shareLink(true)
 }
 bind('share', () => {
   resetInput()
   send({})
   invite(hide)
 })
+
 function finish() {
+  stopLoop()
+  $('countdown').hidden = true
   const host = s.host === id
+  const isBR = s.mode === 2
+  const won = isBR ? s.winner === id : s.end === 'won'
+  const drawMatch = isBR && s.winner === -1
+  const me = s.players.find((p) => p.id === id)
+  const champ = isBR
+    ? s.players.find((p) => p.id === s.winner) || { name: s.champion, kind: 0 }
+    : null
+  const rankList = isBR ? [...(s.placements || [])].reverse().slice(0, 6) : []
+  const myRank = isBR
+    ? Math.max(
+        1,
+        [...(s.placements || [])].reverse().findIndex((p) => p.id === id) + 1,
+      )
+    : 0
+  const env = biome(s.map)
+  const title = isBR
+    ? won
+      ? 'CHIẾN THẮNG TUYỆT ĐỐI!'
+      : drawMatch
+        ? 'HÒA KỊCH TÍNH'
+        : safe(champ.name) + ' VÔ ĐỊCH!'
+    : won
+      ? 'CHIẾN THẮNG!'
+      : 'TRẬN ĐẤU KẾT THÚC'
+
   modal(
     'end',
-    s.mode === 2
-      ? s.winner === id
-        ? 'Chiến thắng!'
-        : s.winner === -1
-          ? 'Hòa'
-          : safe(s.players.find((p) => p.id === s.winner)?.name || s.champion) +
-            ' thắng!'
-      : s.end === 'won'
-        ? 'Chiến thắng!'
-        : 'Trận đấu kết thúc',
-    '<p>' +
-      names[s.map] +
+    title,
+    '<div class="victoryHero ' +
+      (won ? 'isWin' : 'isLose') +
+      '">' +
+      '<div class="victoryEmblem">' +
+      icon(won ? 'trophy' : isBR ? 'crown' : 'skull') +
+      '</div>' +
+      '<div class="victoryTitle">' +
+      (won
+        ? 'BẠN LÀ NGƯỜI CHIẾN THẮNG'
+        : isBR
+          ? 'HẠNG #' + myRank + ' / ' + s.players.length
+          : 'ĐẠT TỚI ĐỢT ' + s.wave) +
+      '</div>' +
+      '<div class="victorySub">' +
+      env.name +
       ' · ' +
       modes[s.mode] +
-      ' · ' +
-      (s.mode === 2 ? '2–10 người' : levels[s.level]) +
-      '</p><div class="row"><div class="slot">' +
+      (s.seed ? ' · Seed: ' + safe(s.seed) : '') +
+      '</div>' +
+      '</div>' +
+      '<div class="statGrid">' +
+      '<div class="statCard"><span>' +
       icon('flag') +
-      (s.mode === 2 ? 'Đấu đơn' : 'Đợt ' + s.wave) +
-      '</div><div class="slot">' +
+      (isBR ? 'Xếp hạng' : 'Đợt') +
+      '</span><b>' +
+      (isBR ? '#' + myRank : s.wave + (s.mode ? '' : '/5')) +
+      '</b></div>' +
+      '<div class="statCard"><span>' +
       icon('skull') +
-      (s.mode === 2 ? s.players.find((p) => p.id === id).kills : s.kills) +
-      ' xe địch</div></div>' +
-      (!local ? '<p id="clock"></p>' : '') +
+      'Hạ gục</span><b>' +
+      (isBR ? (me?.kills ?? 0) : s.kills) +
+      '</b></div>' +
+      '<div class="statCard"><span>' +
+      icon('timer') +
+      'Thời gian</span><b>' +
+      Math.floor(s.time / 1800) +
+      ':' +
+      String(Math.floor((s.time % 1800) / 30)).padStart(2, '0') +
+      '</b></div>' +
+      '</div>' +
+      (rankList.length
+        ? '<div class="board">' +
+          rankList
+            .map(
+              (p, idx) =>
+                '<div class="slot' +
+                (p.id === id ? ' meSlot' : '') +
+                '"><b class="rankNum">#' +
+                (idx + 1) +
+                '</b>' +
+                unitArt(p.kind ?? 0) +
+                '<span>' +
+                safe(p.name) +
+                (p.id === id ? ' (bạn)' : '') +
+                '</span><small>' +
+                p.kills +
+                ' hạ gục</small></div>',
+            )
+            .join('') +
+          '</div>'
+        : '') +
+      (!local ? '<p id="clock" class="center"></p>' : '') +
+      '<div class="lobbyActions">' +
+      act('leave', 'Về trang chủ', 'arrow-left') +
       (host
-        ? act(
-            'again',
-            s.mode === 2 ? 'Về phòng chờ' : 'Chơi lại',
-            'reload',
-            true,
-          )
-        : '<p>Đợi chủ phòng chơi lại hoặc rời phòng.</p>') +
-      act('leave', 'Về màn hình chính', 'arrow-left'),
+        ? act('again', isBR ? 'Về phòng chờ' : 'Chơi lại', 'reload', true)
+        : '<div class="waiting">Đợi chủ phòng chơi lại…</div>') +
+      '</div>',
     null,
+    isBR,
   )
+  sound.play(won ? 'loot' : 'skill', 0.55, 0, won ? 0.86 : 0.64)
   if (host)
     bind('again', () => {
       if (local) solo()
-      else send({ cmd: s.mode === 2 ? 'lobby' : 'start' })
+      else send({ cmd: isBR ? 'lobby' : 'start' })
     })
   bind('leave', () => home())
   if (!local) {
     const update = () => {
       const n = Math.max(0, Math.ceil((s.expires - Date.now()) / 1000))
-      $('clock').textContent =
-        'Phòng và dữ liệu sẽ bị xóa sau ' +
-        Math.floor(n / 60) +
-        ':' +
-        String(n % 60).padStart(2, '0') +
-        '.'
+      const el = $('clock')
+      if (el)
+        el.textContent =
+          'Phòng sẽ tự dọn sau ' +
+          Math.floor(n / 60) +
+          ':' +
+          String(n % 60).padStart(2, '0') +
+          '.'
     }
     update()
     countdown = setInterval(update, 1000)
   }
 }
+
 function upgrade() {
+  stopLoop()
   const p = s.players[0]
   const choices = [
     'Giáp tối đa +2',
@@ -736,7 +1232,7 @@ function upgrade() {
   modal(
     'pick',
     'Hoàn thành đợt ' + s.wave,
-    '<p>Chọn một nâng cấp cho đợt tiếp theo.</p>' +
+    '<p>Chọn nâng cấp</p>' +
       choices
         .map((n, i) =>
           n
@@ -752,83 +1248,178 @@ function upgrade() {
       bind('up' + i, () => {
         send({ cmd: 'upgrade', i })
         hide()
+        startLoop()
       })
   })
   bind('leave', () => home())
 }
+
 let loaded = false
+const setText = (el, val) => {
+  const str = String(val)
+  if (el && el.textContent !== str) el.textContent = str
+}
+let lastHp = '',
+  lastTitle = ''
 ready
   .then(() => (loaded = true))
   .catch(() => toast('Không tải được hình ảnh. Vui lòng tải lại.'))
-function render() {
-  if (!s || $('battle').hidden) return
-  if (loaded) draw(c, s, id, cfg.fx)
-  const me = s.players.find((p) => p.id === id)
-  $('hud').style.setProperty(
-    '--health',
-    ((me?.h || 0) * 100) / (me?.max || 1) + '%',
+
+function updateCountdown() {
+  const el = $('countdown')
+  if (!s.run || s.end || s.pause) {
+    el.hidden = true
+    return
+  }
+  if (s.delay > 0) {
+    el.hidden = false
+    if (s.mode === 2 && s.delay > 90) {
+      el.className = 'dropCallout'
+      setText(el, 'THẢ DÙ')
+      lastDelayNum = 4
+    } else {
+      const n = Math.min(3, Math.ceil(s.delay / 30))
+      el.className = 'countNum'
+      setText(el, String(n))
+      if (n !== lastDelayNum) {
+        lastDelayNum = n
+        sound.play('impact', 0.48, 0, 1.3)
+      }
+    }
+  } else if (lastDelayNum > 0) {
+    lastDelayNum = 0
+    fightBannerUntil = performance.now() + 580
+    el.hidden = false
+    el.className = 'fightCallout'
+    setText(el, 'CHIẾN ĐẤU!')
+    sound.play('skill', 0.34, 0, 1.4)
+  }
+}
+
+function skillButton(me) {
+  const u = fleet[me.kind]
+  const skillDisabled = !!(me.cd || !me.h || s.delay)
+  if ($('skill').disabled !== skillDisabled) $('skill').disabled = skillDisabled
+  setText(
+    $('skill'),
+    (me.cd ? Math.ceil(me.cd / 30) + 's · ' : cfg.pads ? '' : 'Q · ') + u.skill,
   )
-  $('hp').textContent = (me?.h || 0) + '/' + me?.max
-  $('stage').textContent = 'Đợt ' + s.wave + (s.mode ? '' : ' / 5')
-  $('kills').textContent = s.kills
-  $('notice').textContent = s.delay
-    ? 'Đợt ' + s.wave + ' · ' + modes[s.mode]
-    : !me?.h
-      ? 'Hồi sinh đợt sau'
-      : ''
+  if (lastTitle !== u.desc) {
+    lastTitle = u.desc
+    $('skill').title = u.desc
+  }
+}
+function updateHUD() {
+  if (!s || $('battle').hidden) return
+  const me = s.players.find((p) => p.id === id)
+  sound.update(s, id)
+  const hpPct = ((me?.h || 0) * 100) / (me?.max || 1) + '%'
+  if (hpPct !== lastHp) {
+    lastHp = hpPct
+    $('hud').style.setProperty('--health', hpPct)
+  }
+  setText($('hp'), (me?.h || 0) + '/' + (me?.max || 5))
+  if (!s.run && !s.end) {
+    setText($('stage'), biome(s.map).name)
+    setText($('kills'), me?.practice || 0)
+    setText($('notice'), '')
+    $('base').hidden = true
+    $('boost').hidden = true
+    $('br').hidden = s.mode !== 2
+    $('radar').hidden = true
+    $('cards').hidden = true
+    setText($('effects'), me?.cd > 80 ? fleet[me.kind].skill : '')
+    if (s.mode === 2) skillButton(me)
+    return
+  }
+  if (!$('ping').hidden) {
+    const wait = !!(me?.ping || !me?.h || s.delay)
+    if ($('ping').disabled !== wait) $('ping').disabled = wait
+  }
+  $('radar').hidden = false
+  setText($('stage'), 'Đợt ' + s.wave + (s.mode ? '' : ' / 5'))
+  setText($('kills'), s.kills)
+  setText(
+    $('notice'),
+    s.delay
+      ? ''
+      : s.flare > 0
+        ? 'Đang thả tiếp tế'
+        : !me?.h
+          ? 'Hồi sinh đợt sau'
+          : '',
+  )
   $('base').hidden = !s.base
-  $('baseHP').textContent = s.base?.h + '/8'
+  if (s.base) setText($('baseHP'), s.base.h + '/8')
   $('boost').hidden = !me?.h || (!me?.rapid && !me?.shield)
-  $('boost').textContent = me?.rapid
-    ? 'Liên thanh ' + Math.ceil(me.rapid / 30) + 's'
-    : 'Khiên ' + Math.ceil((me?.shield || 0) / 30) + 's'
+  if (!$('boost').hidden)
+    setText(
+      $('boost'),
+      me?.rapid
+        ? 'Liên thanh ' + Math.ceil(me.rapid / 30) + 's'
+        : 'Khiên ' + Math.ceil((me?.shield || 0) / 30) + 's',
+    )
   $('br').hidden = s.mode !== 2
   if (s.mode === 2) {
-    const u = fleet[me.kind],
-      outside = Math.hypot(me.x - 21, me.y - 13) > s.radius
-    $('stage').textContent =
+    const zx = s.zoneX ?? BR_CENTER.x,
+      zy = s.zoneY ?? BR_CENTER.y,
+      outside = Math.hypot(me.x - zx, me.y - zy) > s.radius
+    setText(
+      $('stage'),
       s.alive +
-      ' còn lại · ' +
-      (s.time >= 3600
-        ? 'Bo cuối'
-        : (s.time % 900 < 300 ? 'Bo sau ' : 'Bo thu ') +
-          Math.ceil(((s.time % 900 < 300 ? 300 : 900) - (s.time % 900)) / 30) +
-          's')
-    $('kills').textContent = me.kills
-    $('notice').textContent = s.delay
-      ? 'Battle Royale · ' + Math.ceil(s.delay / 30)
-      : !me.h
-        ? 'Đã bị loại · Đang xem'
-        : outside
-          ? 'Ngoài bo! Vào vùng sáng'
-          : ''
+        ' còn lại · ' +
+        (s.time >= 6750
+          ? 'Bo cuối'
+          : (s.time % 1350 < 450 ? 'Bo sau ' : 'Bo thu ') +
+            Math.ceil(
+              ((s.time % 1350 < 450 ? 450 : 1350) - (s.time % 1350)) / 30,
+            ) +
+            's'),
+    )
+    setText($('kills'), me.kills)
+    setText(
+      $('notice'),
+      s.delay
+        ? ''
+        : s.flare > 0
+          ? 'Đang thả tiếp tế'
+          : !me.h
+            ? 'Đã bị loại · Đang xem'
+            : outside
+              ? 'Ngoài bo! Vào vùng sáng'
+              : '',
+    )
     $('boost').hidden = true
-    $('skill').disabled = !!(me.cd || !me.h || s.delay)
-    $('skill').textContent =
-      (me.cd ? Math.ceil(me.cd / 30) + 's · ' : cfg.pads ? '' : 'Q · ') +
-      u.skill
-    $('skill').title = u.desc
-    $('effects').textContent = Object.entries({
-      hidden: 'Ẩn',
-      slow: 'Chậm',
-      jam: 'Kẹt đạn',
-      marked: 'Lộ diện',
-      shield: 'Khiên',
-      boost: 'Tốc độ',
-      haste: 'Liên thanh',
-      scan: 'Ra đa',
-      armor: 'Giảm đòn',
-    })
-      .filter(([k]) => me[k])
-      .map(
-        ([k, v]) =>
-          v + (k === 'hidden' ? '' : ' ' + Math.ceil(me[k] / 30) + 's'),
-      )
-      .join(' · ')
+    skillButton(me)
+    setText(
+      $('effects'),
+      Object.entries({
+        hidden: 'Ẩn',
+        slow: 'Chậm',
+        jam: 'Kẹt đạn',
+        blind: 'Nhiễu mắt',
+        fragile: 'Giáp vỡ',
+        marked: 'Lộ diện',
+        shield: 'Khiên',
+        boost: 'Tốc độ',
+        haste: 'Liên thanh',
+        overcharge: 'Đạn mạnh',
+        vamp: 'Hút giáp',
+        scan: 'Ra đa',
+        armor: 'Giảm đòn',
+      })
+        .filter(([k]) => me[k])
+        .map(
+          ([k, v]) =>
+            v + (k === 'hidden' ? '' : ' ' + Math.ceil(me[k] / 30) + 's'),
+        )
+        .join(' · '),
+    )
     $('cards').hidden = !me.card || !me.h
     if (me.card)
-      $('seconds').textContent = 'Chọn thẻ · ' + Math.ceil(me.card / 30) + 's'
+      setText($('seconds'), 'Chọn thẻ · ' + Math.ceil(me.card / 30) + 's')
   }
+  updateCountdown()
   if (s.end) {
     if (view !== 'end') finish()
     return
@@ -841,13 +1432,24 @@ function render() {
     if (!['pause', 'options', 'invite'].includes(view)) paused()
     return
   }
-
-  if (s.fx.some((f) => f.life === 10 && f.big)) beep(105, 0.32, 0.5)
-  else if (me?.c === (me.rapid ? 4 : 10 - me?.rate) && !s.delay)
-    beep(184, 0.074, 0.12)
+  if (s.flare === 179) sound.play('loot', 0.5)
 }
+
+function render() {
+  if (!s || $('battle').hidden) return
+  updateHUD()
+  if (loaded && !raf && !rotate.open) draw(c, s, id, cfg.fx, cfg.zoom)
+  if ((s.run || s.warmup) && !s.pause && !s.pick && !s.end && !document.hidden)
+    startLoop()
+  else stopLoop()
+}
+
+let lastAim = -Infinity,
+  lastX,
+  lastY,
+  lastFire
 function input() {
-  if (!s?.run || s.pause || s.pick || view) return
+  if (!s || (!s.run && !s.warmup) || s.pause || s.pick || view) return
   const key = (k) => +keys.has(k),
     dx = key('ArrowRight') - key('ArrowLeft'),
     dy = key('ArrowDown') - key('ArrowUp')
@@ -856,13 +1458,30 @@ function input() {
     x: x || key('KeyD') - key('KeyA'),
     y: y || key('KeyS') - key('KeyW'),
     a,
+    fire: firing || !!dx || !!dy || key('Space') > 0,
   }
+  // Coalesce high-refresh pointer movement; key releases always go through.
+  const now = performance.now()
+  if (
+    !local &&
+    now - lastAim < 27 &&
+    data.x === lastX &&
+    data.y === lastY &&
+    data.fire === lastFire
+  )
+    return
   let str = JSON.stringify(data)
   if (str !== prev) {
+    lastAim = now
+    lastX = data.x
+    lastY = data.y
+    lastFire = data.fire
     send(data)
     prev = str
   }
 }
+
+bind('ping', () => send({ cmd: 'ping' }))
 bind('skill', () => send({ cmd: 'skill' }))
 cards.forEach((v, i) => {
   const button = document.createElement('button')
@@ -873,14 +1492,16 @@ cards.forEach((v, i) => {
   $('cards').append(button)
 })
 onkeydown = (e) => {
-  audio()
+  if (rotate.open) return
+  sound.resume()
   if (panel.open) {
     if (e.key === 'Enter' && e.target.tagName === 'INPUT')
       ($('go') || $('ok'))?.click()
     return
   }
-  if (!s?.run) return
-  if (s.mode === 2 && !e.repeat) {
+  if (!s || (!s.run && !s.warmup)) return
+  if (e.code === 'KeyV' && !e.repeat && !$('ping').hidden) send({ cmd: 'ping' })
+  if (s.mode === 2 && (s.run || s.warmup) && !e.repeat) {
     if (e.code === 'KeyQ') send({ cmd: 'skill' })
     if (/^Digit[123]$/.test(e.code)) send({ cmd: 'card', i: +e.key - 1 })
   }
@@ -895,23 +1516,40 @@ onkeydown = (e) => {
 onkeyup = (e) => keys.delete(e.code)
 onblur = () => {
   resetInput()
-  if (s?.run) send({})
+  if (s?.run || s?.warmup) send({})
 }
 document.onvisibilitychange = () => {
-  if (document.hidden && local && !view) pause()
+  sound.visibility(document.hidden || rotate.open)
+  if (document.hidden) {
+    releaseInput()
+    stopLoop()
+    if (local && !view) pause()
+  } else if (s && (s.run || s.warmup) && !s.pause && !s.end && !s.pick) {
+    startLoop()
+  }
 }
-c.onpointermove = c.onpointerdown = (e) => {
-  if (s?.run && e.pointerType !== 'touch')
-    a = direction(
-      c,
-      s.players.find((t) => t.id === id),
-      e,
-    )
+c.onpointermove = (e) => {
+  if ((s?.run || s?.warmup) && e.pointerType !== 'touch') {
+    const me = s.players.find((t) => t.id === id)
+    if (me) a = direction(c, me, e)
+  }
 }
+c.onpointerdown = (e) => {
+  if ((s?.run || s?.warmup) && e.pointerType !== 'touch') {
+    firing = true
+    c.onpointermove(e)
+  }
+}
+window.addEventListener('pointerup', (e) => {
+  if (e.pointerType !== 'touch') firing = false
+})
+
 for (let pad of [$('move'), $('aim')]) {
   pad.onpointerdown = (e) => {
+    pad.pointer = e.pointerId
     pad.setPointerCapture(e.pointerId)
     pad.onpointermove(e)
+    if (pad.id === 'aim') firing = true
   }
   pad.onpointermove = (e) => {
     if (!pad.hasPointerCapture(e.pointerId)) return
@@ -928,26 +1566,22 @@ for (let pad of [$('move'), $('aim')]) {
     } else if (d > 5) a = Math.atan2(dy, dx)
   }
   pad.onlostpointercapture = () => {
+    pad.pointer = undefined
     pad.firstChild.style.transform = ''
     if (pad.id === 'move') x = y = 0
+    if (pad.id === 'aim') firing = false
   }
 }
-setInterval(() => {
-  if (!s?.run || s.pause || s.pick) return
-  input()
-  if (local) {
-    tick(local)
-    render()
-  }
-}, 1000 / 30)
+
 onresize = () => {
-  if (s) render()
+  if (s && loaded && !rotate.open) draw(c, s, id, cfg.fx, cfg.zoom)
 }
 const room = new URLSearchParams(location.search).get('room')?.toUpperCase()
 if (room) {
   history.replaceState(null, '', '/')
   entry(/^[A-Z2-9]{6}$/.test(room) ? room : '')
 }
+checkRotation()
 if ('serviceWorker' in navigator)
   navigator.serviceWorker
     .register('/sw.js')
