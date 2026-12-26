@@ -146,7 +146,7 @@ function send(k){
  if(local)local.clients.get(0).receive(data)
  else if(ws?.readyState===1)ws.send(data)
 }
-const origin='' // Set to https://your-worker.workers.dev for separate static hosting
+const origin=location.hostname==='tank.mndp.cloud'||location.hostname.endsWith('.vercel.app') ? 'https://tank-front.vominhnhut31102002.workers.dev' : ''
 function connect(room,host=false){
  local=null;msg='Connecting…';prev=''
  ws=new WebSocket((origin||location.origin).replace(/^http/,'ws')+'/room/'+room)
