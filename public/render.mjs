@@ -1,3 +1,4 @@
+import { landscape, colors as paint } from './royale.mjs'
 import { terrain } from './core.mjs'
 const atlas = new Image(),
   armor = new Image()
@@ -39,7 +40,7 @@ function shadow(g, x, y, w, h) {
   g.ellipse(x + 3, y, w, h, 0, 0, pi * 2)
   g.fill()
 }
-function ground(g, s, ox, oy) {
+function ground(g, s, ox, oy, W = 1344, H = 728) {
   const m = s.map,
     p = colors[m]
   let seed = 82713 + m
@@ -83,7 +84,7 @@ function ground(g, s, ox, oy) {
       const idx = r < 0 ? (n < 0.4 ? 3 : 4) : n < -0.65 ? 1 : n > 2.6 ? 2 : 0
       rect(g, p[idx], x, y, 4, 4)
     }
-  for (let i = 0; i < 5100; i++) {
+  for (let i = 0; i < W * 4; i++) {
     const x = rand() * W,
       y = rand() * H,
       u = rand(),
@@ -202,7 +203,7 @@ function walls(g, s) {
 function tank(g, t, own) {
   const x = t.x * X,
     y = t.y * Y,
-    i = t.bot ? (t.role === 'siege' ? 3 : 2) : own ? 0 : 1
+    i = t.bot ? (t.role === 'siege' ? 3 : 2) : own || t.kills != null ? 0 : 1
   const u = armor.width / 2,
     v = armor.height / 2
   g.save()
@@ -216,6 +217,11 @@ function tank(g, t, own) {
     g.arc(0, 0, 39, 0, pi * 2)
     g.fill()
     g.stroke()
+  }
+  if (t.kills != null) {
+    g.filter = 'hue-rotate(' + t.kind * 34 + 'deg)'
+    const size = 0.94 + (t.max - 104) / 400
+    g.scale(size, size)
   }
   const art = () =>
     g.drawImage(
@@ -245,7 +251,7 @@ function tank(g, t, own) {
   g.clip()
   art()
   g.restore()
-  if (t.h === 1) {
+  if (t.h <= t.max * 0.25) {
     for (let j = 0; j < 3; j++) {
       const rising = (t.c + j * 8) % 24
       rect(
@@ -270,11 +276,22 @@ function tank(g, t, own) {
     g.restore()
   }
   g.restore()
+  if (t.kills != null) {
+    g.strokeStyle = paint[t.kind]
+    g.lineWidth = 3
+    g.beginPath()
+    g.ellipse(x, y, 36, 33, 0, 0, pi * 2)
+    g.stroke()
+  }
   if (own || !t.bot || t.h < t.max) {
     rect(g, '#10142c', x - 23, y + 35, 46, 8)
     rect(
       g,
-      t.bot ? '#ff5252' : own ? '#ffdc35' : '#4fe5ff',
+      t.bot || (t.kills != null && !own)
+        ? '#ff5252'
+        : own
+          ? '#ffdc35'
+          : '#4fe5ff',
       x - 21,
       y + 37,
       (42 * t.h) / t.max,
@@ -286,7 +303,7 @@ function tank(g, t, own) {
     g.lineWidth = 5
     g.strokeStyle = '#0b102d'
     g.textAlign = 'center'
-    g.fillStyle = '#bff4ff'
+    g.fillStyle = t.kills != null ? '#ffb6ad' : '#bff4ff'
     g.strokeText(t.name, x, y - 43, 126)
     g.fillText(t.name, x, y - 43, 126)
   }
@@ -304,15 +321,21 @@ function tank(g, t, own) {
   }
 }
 export function preview(canvas, map, mode) {
+  const W = mode === 2 ? 2688 : 1344,
+    H = mode === 2 ? 1456 : 728
   canvas.width = 448
   canvas.height = 244
   let g = canvas.getContext('2d'),
-    s = { map, walls: terrain(map, mode), base: mode ? null : { h: 8 } }
+    s = {
+      map,
+      walls: mode === 2 ? landscape(map).walls : terrain(map, mode),
+      base: mode ? null : { h: 8 },
+    }
   let layer = document.createElement('canvas')
   layer.width = W
   layer.height = H
   let ctx = layer.getContext('2d')
-  ground(ctx, s, 0, 0)
+  ground(ctx, s, 0, 0, W, H)
   walls(ctx, s)
   g.drawImage(layer, 0, 0, 448, 244)
 }
@@ -349,20 +372,50 @@ function drawTracks(g, s) {
   }
 }
 export function draw(c, s, id, effects) {
-  const scale = Math.min(c.clientWidth / (W + 52), c.clientHeight / (H + 46))
+  const br = s.mode === 2,
+    scale = br
+      ? Math.max(c.clientWidth / 1640, c.clientHeight / 1140)
+      : Math.min(c.clientWidth / (W + 52), c.clientHeight / (H + 46))
   if (!scale) return
   let width = Math.ceil(c.clientWidth / scale),
     height = Math.ceil(c.clientHeight / scale)
   ox = Math.floor((width - W) / 2)
   oy = Math.floor((height - H) / 2)
-  const k = [s.map, width, height].join()
+  const me = s.players.find((p) => p.id === id)
+  if (br) {
+    const focus = me.h ? me : s.players.find((p) => p.h) || me
+    ox = Math.round(
+      Math.min(20, Math.max(width - W * 2 - 20, width / 2 - focus.x * X)),
+    )
+    oy = Math.round(
+      Math.min(20, Math.max(height - H * 2 - 20, height / 2 - focus.y * Y)),
+    )
+  }
+  const k = [s.map, width, height, br].join()
   if (k !== key) {
     c.width = bg.width = width
     c.height = bg.height = height
     key = k
     const ctx = bg.getContext('2d')
-    ctx.translate(ox, oy)
-    ground(ctx, s, ox, oy)
+    if (br) {
+      bg.width = W * 2 + 40
+      bg.height = H * 2 + 40
+      ctx.translate(20, 20)
+      ground(ctx, s, 20, 20, W * 2, H * 2)
+      for (const b of s.bushes)
+        for (let j = 0; j < 7; j++)
+          sprite(
+            ctx,
+            4 * s.map + 3,
+            b.x * X + Math.cos(j) * 49,
+            b.y * Y + Math.sin(j) * 34 + 39,
+            92,
+            84,
+          )
+    } else {
+      ctx.translate(ox, oy)
+      ground(ctx, s, ox, oy)
+    }
   }
   const g = c.getContext('2d')
   const shake =
@@ -370,7 +423,7 @@ export function draw(c, s, id, effects) {
       ? Math.random() * 8 - 4
       : 0
   g.setTransform(1, 0, 0, 1, ox + Math.round(shake), oy)
-  g.drawImage(bg, -ox, -oy)
+  g.drawImage(bg, br ? -20 : -ox, br ? -20 : -oy)
   if (effects)
     for (let w of s.walls)
       if (w.t === 'water')
@@ -387,6 +440,25 @@ export function draw(c, s, id, effects) {
   for (let d of s.drops) {
     const x = d.x * X,
       y = d.y * Y + Math.sin(s.time / 6) * 3
+    if (br) {
+      const col = ['#f3486a', '#27d9ed', '#b277ff'][d.type]
+      shadow(g, x, y + 16, 24, 9)
+      rect(g, '#101329', x - 24, y - 24, 48, 48)
+      rect(g, col, x - 20, y - 20, 40, 40)
+      if (!d.type) {
+        rect(g, '#ffdf61', x - 4, y - 20, 8, 40)
+        rect(g, '#ffdf61', x - 20, y - 10, 40, 7)
+      }
+      g.font = '900 29px monospace'
+      g.textAlign = 'center'
+      g.lineWidth = 4
+      g.strokeStyle = '#191328'
+      g.fillStyle = 'white'
+      const text = ['?', '+', 'A'][d.type]
+      g.strokeText(text, x, y + 11)
+      g.fillText(text, x, y + 11)
+      continue
+    }
     rect(g, '#081129', x - 20, y - 20, 40, 40)
     rect(g, ['#239358', '#e68b12', '#158ed3'][d.type], x - 17, y - 17, 34, 34)
     g.font = 'bold 26px monospace'
@@ -399,7 +471,7 @@ export function draw(c, s, id, effects) {
     g.save()
     g.translate(b.x * X, b.y * Y - 4)
     g.rotate(b.a)
-    const col = b.bot ? '#ff373e' : '#ffb714'
+    const col = b.bot || (br && b.owner !== id) ? '#ff373e' : '#ffb714'
     if (effects) {
       g.shadowColor = col
       g.shadowBlur = 10
@@ -423,6 +495,67 @@ export function draw(c, s, id, effects) {
         f.life + 3,
       )
     }
+  }
+  if (br) {
+    g.beginPath()
+    g.rect(0, 0, W * 2, H * 2)
+    g.moveTo(W + s.radius * X, H)
+    g.ellipse(W, H, s.radius * X, s.radius * Y, 0, 0, pi * 2)
+    g.fillStyle = '#9523cf64'
+    g.fill('evenodd')
+    g.strokeStyle = '#80fff9'
+    g.lineWidth = 5
+    g.stroke()
+    const a = s.plane
+    if (a) {
+      const x = a.x * X,
+        y = a.y * Y
+      g.strokeStyle = '#ffe067'
+      g.beginPath()
+      g.arc(x, y, 40, 0, pi * 2)
+      g.stroke()
+      g.save()
+      g.translate(x + (90 - a.eta) * 14, y - 110)
+      g.fillStyle = '#202e47'
+      g.strokeStyle = 'white'
+      g.lineWidth = 3
+      const shape = new Path2D(
+        'M-52 -7L-48 -25H-37L-32 -9H-10L-29 -56H-14L15 -10H42L58 0L42 10H15L-14 56H-29L-10 9H-32L-37 25H-48Z',
+      )
+      g.fill(shape)
+      g.stroke(shape)
+      g.restore()
+      if (a.eta < 90) {
+        rect(g, '#29d7ff', x - 18, y - a.eta - 18, 36, 36)
+        g.fillStyle = 'white'
+        g.beginPath()
+        g.arc(x, y - a.eta - 30, 32, pi, 2 * pi)
+        g.fill()
+      }
+    }
+    g.save()
+    g.resetTransform()
+    const z = Math.min(width / 178, height / 110, 5),
+      left = width - z * 42 - 14
+    g.translate(left, 14)
+    g.scale(z, z)
+    rect(g, '#060e25ce', 0, 0, 42, 26)
+    g.beginPath()
+    g.rect(0, 0, 42, 26)
+    g.clip()
+    for (const w of s.walls)
+      rect(g, w.t === 'water' ? '#3977aa' : '#597187', w.x, w.y, 1, 1)
+    for (const b of s.bushes) rect(g, '#348058', b.x, b.y, 1.5, 1.5)
+    g.strokeStyle = '#60faff'
+    g.lineWidth = 0.6
+    g.beginPath()
+    g.arc(21, 13, s.radius, 0, pi * 2)
+    g.stroke()
+    for (const p of s.players)
+      if (p.h)
+        rect(g, p.id === id ? '#ffef41' : '#ff4343', p.x - 0.5, p.y - 0.5, 2, 2)
+    if (a) rect(g, '#40ebff', a.x, a.y, 2, 2)
+    g.restore()
   }
 }
 export function direction(c, p, e) {

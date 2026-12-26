@@ -825,3 +825,153 @@ aside b {
     display: none;
   }
 }
+.fleet {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 10px;
+}
+.fleet button {
+  flex-direction: column;
+  font-size: 13px;
+}
+.fleet span {
+  width: 56px;
+  height: 56px;
+  background: url(/armor.webp) 0 0/200% 200%;
+}
+.spec {
+  background: #0d1729;
+  border-radius: 8px;
+  padding: 15px;
+  margin-top: 18px;
+}
+.spec .row {
+  text-align: center;
+  font-size: 12px;
+  color: #9eb1d2;
+}
+.spec b {
+  font-size: 20px;
+  color: white;
+}
+.brLobby .slot {
+  min-height: 30px;
+  padding: 4px 8px;
+  font-size: 12px;
+  margin: 6px 0;
+}
+.brLobby .slot img {
+  display: none;
+}
+.brLobby .action {
+  margin-top: 10px;
+  min-height: 42px;
+}
+.brLobby p {
+  font-size: 12px;
+}
+#skill,
+#cards,
+#effects {
+  position: absolute;
+  z-index: 2;
+  bottom: 4%;
+  left: 50%;
+  transform: translateX(-50%);
+  font-weight: 900;
+}
+#skill {
+  padding: 10px 16px 14px;
+  font-size: 14px;
+  opacity: 1;
+}
+#skill:disabled {
+  background: #233458;
+  color: white;
+  border-color: #7288a9;
+  text-shadow: none;
+  box-shadow: 0 3px #09112b;
+}
+#effects,
+#cards {
+  top: 68px;
+  bottom: auto;
+  background: #091129da;
+  padding: 6px 10px;
+  border-radius: 8px;
+  color: #ffda64;
+  font-size: 12px;
+  text-align: center;
+  pointer-events: none;
+}
+#effects:empty {
+  display: none;
+}
+#cards {
+  top: 25%;
+  pointer-events: auto;
+  display: grid;
+  gap: 6px;
+  border: 2px solid #bb9aff;
+}
+#cards button {
+  background: #6138b9;
+  color: white;
+  padding: 7px;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+@media (max-width: 560px) {
+  .fleet {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .fleet button {
+    flex-direction: row;
+    padding: 4px;
+  }
+  .fleet span {
+    width: 35px;
+    height: 35px;
+  }
+  .brLobby .slot.empty {
+    display: none;
+  }
+  .brLobby .lobby {
+    gap: 0;
+  }
+  .row .option {
+    font-size: 12px;
+    gap: 2px;
+  }
+  .row .option svg {
+    display: none;
+  }
+  #skill {
+    font-size: 11px;
+    padding: 7px 9px 11px;
+    bottom: 22%;
+  }
+}
+@media (max-height: 550px) {
+  #effects {
+    top: 44px;
+  }
+  .fleet span {
+    height: 30px;
+    width: 30px;
+  }
+  .fleet button {
+    padding: 3px;
+  }
+  .spec {
+    padding: 5px;
+    margin-top: 8px;
+  }
+  .brLobby .slot.empty {
+    display: none;
+  }
+  #skill {
+    font-size: 11px;
+    padding: 7px 10px 11px;
+  }
+}

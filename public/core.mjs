@@ -1,3 +1,4 @@
+import { command, startBR, stepBR, broadcast, fleet } from './royale.mjs'
 export const TTL = 600000
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
 const angle = (a, b) => Math.atan2(b.y - a.y, b.x - a.x)
@@ -89,9 +90,13 @@ export function spawn(id, nick) {
 }
 function reset(r, k) {
   let map = options(k.map),
-    mode = options(k.mode, 1),
+    mode = options(k.mode, r.local ? 1 : 2),
     level = options(k.level)
-  let players = Array.from(r.clients, ([i, w]) => spawn(i, w.nick))
+  let players = Array.from(r.clients, ([i, w]) => ({
+    ...spawn(i, w.nick),
+    kind: w.kind ?? 0,
+    ready: false,
+  }))
   r.s = {
     map,
     mode,
@@ -334,6 +339,7 @@ function think(r, t) {
 export function tick(r) {
   const s = r.s
   if (!s?.run || s.pause || s.end || s.pick) return
+  if (s.mode === 2) return stepBR(r, TTL)
   s.time++
   if (s.delay && --s.delay) return
   if (!s.bots.length && s.left) {
@@ -416,7 +422,10 @@ export function tick(r) {
   }
 }
 export function join(r, ws, nick) {
-  const id = [0, 1, 2, 3].find((i) => !r.clients.has(i))
+  if (r.s?.mode === 2 && r.s.run) return ws.close(4006, 'Started')
+  const id = (r.s?.mode === 2 ? [0, 1, 2, 3, 4, 5, 6, 7] : [0, 1, 2, 3]).find(
+    (i) => !r.clients.has(i),
+  )
   if (id == null) return ws.close(4001, 'Full')
   if (r.s?.end) return ws.close(4003, 'Ended')
   r.last = null
@@ -424,7 +433,13 @@ export function join(r, ws, nick) {
   ws.input = {}
   ws.nick = name(nick) || 'Lính ' + (id + 1)
   if (!r.s) reset(r, {})
-  else r.s.players.push({ ...spawn(id, ws.nick), shield: 70 })
+  else
+    r.s.players.push({
+      ...spawn(id, ws.nick),
+      shield: 70,
+      kind: 0,
+      ready: false,
+    })
   ws.send(JSON.stringify({ id }))
   ws.receive = (data) => {
     try {
@@ -436,13 +451,36 @@ export function join(r, ws, nick) {
           s.players.find((t) => t.id === id).name = ws.nick
           return
         }
+        if (s.mode === 2) {
+          const p = s.players.find((o) => o.id === id)
+          if (
+            k.cmd === 'choose' &&
+            !s.run &&
+            !s.end &&
+            Number.isInteger(k.kind) &&
+            fleet[k.kind]
+          ) {
+            ws.kind = p.kind = k.kind
+            p.ready = true
+          }
+          if (k.cmd === 'skill' || k.cmd === 'card') command(s, p, k)
+        }
         if (id !== r.clients.keys().next().value) return
-        if (k.cmd === 'config' && !s.run && !s.end) reset(r, k)
-        if (k.cmd === 'pause' && s.run && !s.pick) s.pause = typeof k.value === 'boolean' ? k.value : !s.pause
+        if (k.cmd === 'config' && !s.run && !s.end && r.clients.size === 1)
+          reset(r, k)
+        if (k.cmd === 'lobby' && s.end && s.mode === 2) reset(r, s)
+        if (k.cmd === 'pause' && s.run && !s.pick)
+          s.pause = typeof k.value === 'boolean' ? k.value : !s.pause
         if (k.cmd === 'start' && !s.run) {
+          if (
+            s.mode === 2 &&
+            (s.end || s.players.length < 2 || s.players.some((p) => !p.ready))
+          )
+            return
           reset(r, s)
           r.s.run = true
-          addWave(r.s)
+          if (r.s.mode === 2) startBR(r)
+          else addWave(r.s)
         }
         if (k.cmd === 'upgrade' && s.pick) {
           const p = s.players[0]
@@ -476,6 +514,7 @@ export function join(r, ws, nick) {
 export function frame(r) {
   tick(r)
   r.s.host = r.clients.keys().next().value
+  if (r.s.mode === 2 && (r.s.run || r.s.end)) return broadcast(r)
   // Send terrain only on join, destruction, damage or round reset.
   const { walls, ...dynamic } = r.s
   const data = JSON.stringify(dynamic, (_, v) =>

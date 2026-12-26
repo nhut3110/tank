@@ -1,3 +1,4 @@
+import { fleet, colors, cards } from './royale.mjs'
 import { join, tick } from './core.mjs'
 import { ready, draw, preview, direction } from './render.mjs'
 import icon from './icons.mjs'
@@ -8,7 +9,7 @@ const $ = (id) => document.getElementById(id),
   c = $('field')
 const names = ['Rừng thông', 'Hẻm đá đỏ', 'Hồ băng'],
   levels = ['Dễ', 'Thường', 'Khó'],
-  modes = ['Phòng thủ', 'Sinh tồn']
+  modes = ['Phòng thủ', 'Sinh tồn', 'Battle Royale']
 const origin =
   location.hostname === 'tank.mndp.cloud' ||
   location.hostname.endsWith('.vercel.app')
@@ -218,6 +219,7 @@ bind(
     ) || bind('got', hide),
 )
 function config(online) {
+  if (!online && cfg.mode === 2) cfg.mode = 0
   const choice = (k, v, title, ic = '') =>
     '<button class="option" data-key="' +
     k +
@@ -233,6 +235,7 @@ function config(online) {
     '<div class="row">' +
       choice('mode', 0, modes[0], 'shield') +
       choice('mode', 1, modes[1], 'skull') +
+      (online ? choice('mode', 2, modes[2], 'target') : '') +
       '</div><p id="mission"></p><div class="eyebrow">Chiến trường</div><div class="row">' +
       names
         .map(
@@ -246,7 +249,7 @@ function config(online) {
             '</button>',
         )
         .join('') +
-      '</div><div class="eyebrow">Độ khó</div><div class="row">' +
+      '</div><div id="levelTitle" class="eyebrow">Độ khó</div><div class="row">' +
       levels.map((n, i) => choice('level', i, n)).join('') +
       '</div>' +
       (online ? template() : '') +
@@ -276,6 +279,11 @@ function config(online) {
         ? 'Không có căn cứ. Chống lại các đợt xe tăng vô hạn.'
         : 'Bảo vệ căn cứ qua 5 đợt tấn công.') +
       (online ? ' Tối đa 4 người.' : ' Chọn nâng cấp sau mỗi đợt.')
+    $('levelTitle').hidden = $('levelTitle').nextElementSibling.hidden =
+      cfg.mode === 2
+    if (cfg.mode === 2)
+      mission.textContent =
+        '2–8 người · Đấu tự do trên bản đồ 42 × 26. Bo thu 4 đợt trong 2 phút. Chọn xe ở phòng chờ. Người còn sống cuối cùng thắng.'
     if (needsPreview)
       ready.then(() => {
         if (view === 'config')
@@ -389,9 +397,10 @@ function connect(room, create = false) {
     clearTimeout(timeout)
     const old = s
     state.walls ??= old?.walls
+    state.bushes ??= old?.bushes
     s = state
     if (!s.run && !s.end) {
-      lobby()
+      if (view !== 'garage') lobby()
       return
     }
     if (!old?.run && s.run) play()
@@ -407,6 +416,7 @@ function connect(room, create = false) {
     home(
       {
         4001: 'Phòng đã đầy.',
+        4006: 'Trận Battle Royale đã bắt đầu.',
         4002: 'Không tìm thấy phòng hoặc mã đã hết hạn.',
         4003: 'Trận đấu đã kết thúc.',
         4004: 'Mã phòng vừa được sử dụng. Hãy tạo lại.',
@@ -448,23 +458,92 @@ function shareLink() {
     }
   })
 }
+function garage() {
+  const me = s.players.find((p) => p.id === id)
+  let kind = me.kind ?? 0
+  modal(
+    'garage',
+    'Chọn chiến xa',
+    '<div class="fleet">' +
+      fleet
+        .map(
+          (u, i) =>
+            '<button class="option" id="unit' +
+            i +
+            '"><span style="filter:hue-rotate(' +
+            i * 34 +
+            'deg)"></span>' +
+            u.name +
+            '</button>',
+        )
+        .join('') +
+      '</div><div class="spec" id="spec"></div>' +
+      act('choose', 'Xác nhận xe', 'check', true),
+    lobby,
+    true,
+  )
+  function select(i) {
+    kind = i
+    const u = fleet[i]
+    fleet.forEach((_, j) => $('unit' + j).classList.toggle('active', i === j))
+    $('spec').innerHTML =
+      '<strong>' +
+      u.name +
+      ' · ' +
+      u.skill +
+      ' · ' +
+      u.cd +
+      's</strong><p>' +
+      u.desc +
+      '</p><div class="row">' +
+      ['Giáp', 'Ô/giây', 'Đạn/giây', 'Sát thương']
+        .map(
+          (v, j) =>
+            '<div><b>' +
+            [u.h, u.speed, (30 / u.reload).toFixed(1), u.dmg][j] +
+            '</b><br>' +
+            v +
+            '</div>',
+        )
+        .join('') +
+      '</div>'
+  }
+  fleet.forEach((_, i) => bind('unit' + i, () => select(i)))
+  select(kind)
+  bind('choose', () => {
+    send({ cmd: 'choose', kind })
+    lobby()
+  })
+}
 function lobby() {
+  $('battle').hidden = true
+  $('home').hidden = false
+  $('scene').hidden = false
+  const br = s.mode === 2,
+    cap = br ? 8 : 4,
+    me = s.players.find((p) => p.id === id)
+
   const host = id === s.host
   modal(
     'lobby',
-    'Phòng chờ · ' + s.players.length + '/4',
+    'Phòng chờ · ' + s.players.length + '/' + cap,
     '<div class="lobby"><div><strong>' +
       names[s.map] +
       '</strong><p>' +
       modes[s.mode] +
       ' · ' +
-      levels[s.level] +
+      (s.mode === 2 ? 'Đấu tự do' : levels[s.level]) +
       '</p>' +
-      Array.from({ length: 4 }, (_, i) => {
+      Array.from({ length: cap }, (_, i) => {
         const p = s.players.find((p) => p.id === i)
         return p
           ? '<div class="slot"><img src="/pilot.svg" alt="">' +
               safe(p.name) +
+              (br
+                ? '<small>' +
+                  (p.ready ? fleet[p.kind].name : 'Chọn xe…') +
+                  '</small>'
+                : '') +
               (p.id === id ? ' (bạn)' : '') +
               (p.id === s.host ? '<small>Chủ phòng</small>' : '') +
               '</div>'
@@ -475,6 +554,15 @@ function lobby() {
       '</div>' +
       shareBox() +
       '</div>' +
+      (br
+        ? act(
+            'garage',
+            me.ready ? 'Đổi xe · ' + fleet[me.kind].name : 'Chọn xe · 10 loại',
+            'target',
+            !me.ready,
+          ) +
+          '<p>Q hoặc nút kỹ năng. Bụi che xe ngoài 3 ô, đạn vẫn có thể lộ hướng. Quà đỏ may rủi, kiện xanh hồi giáp và tạo khiên. Chọn thẻ tím bằng phím 1–3.</p>'
+        : '') +
       (host
         ? act('start', 'Bắt đầu trận', 'play', true)
         : '<p class="center">Đợi chủ phòng bắt đầu…</p>') +
@@ -484,6 +572,15 @@ function lobby() {
   )
   shareLink()
   bind('leave', () => home())
+  if (br) {
+    panel.classList.add('brLobby')
+    bind('garage', garage)
+    if (host && (s.players.length < 2 || s.players.some((p) => !p.ready))) {
+      $('start').disabled = true
+      $('start').textContent =
+        s.players.length < 2 ? 'Cần ít nhất 2 người' : 'Chờ mọi người chọn xe'
+    }
+  } else panel.classList.remove('brLobby')
   if (host) bind('start', () => send({ cmd: 'start' }))
 }
 function play() {
@@ -491,7 +588,7 @@ function play() {
   resetInput()
   $('home').hidden = $('scene').hidden = $('sparks').hidden = true
   $('battle').hidden = false
-  $('share').hidden = !!local
+  $('share').hidden = !!local || s.mode === 2
   ready.then(() => {
     if (s) render()
   })
@@ -512,7 +609,7 @@ function paused() {
       ' · ' +
       names[s.map] +
       ' · ' +
-      levels[s.level] +
+      (s.mode === 2 ? 'Đấu tự do' : levels[s.level]) +
       '</p>' +
       (host || !s.pause
         ? act('resume', 'Tiếp tục', 'play', true)
@@ -558,24 +655,37 @@ function finish() {
   const host = s.host === id
   modal(
     'end',
-    s.end === 'won' ? 'Chiến thắng!' : 'Trận đấu kết thúc',
+    s.mode === 2
+      ? s.winner === id
+        ? 'Chiến thắng!'
+        : s.winner === -1
+          ? 'Hòa'
+          : safe(s.players.find((p) => p.id === s.winner)?.name || s.champion) +
+            ' thắng!'
+      : s.end === 'won'
+        ? 'Chiến thắng!'
+        : 'Trận đấu kết thúc',
     '<p>' +
       names[s.map] +
       ' · ' +
       modes[s.mode] +
       ' · ' +
-      levels[s.level] +
+      (s.mode === 2 ? 'Đấu tự do' : levels[s.level]) +
       '</p><div class="row"><div class="slot">' +
       icon('flag') +
-      'Đợt ' +
-      s.wave +
+      (s.mode === 2 ? 'Đấu đơn' : 'Đợt ' + s.wave) +
       '</div><div class="slot">' +
       icon('skull') +
-      s.kills +
+      (s.mode === 2 ? s.players.find((p) => p.id === id).kills : s.kills) +
       ' xe địch</div></div>' +
       (!local ? '<p id="clock"></p>' : '') +
       (host
-        ? act('again', 'Chơi lại', 'reload', true)
+        ? act(
+            'again',
+            s.mode === 2 ? 'Về phòng chờ' : 'Chơi lại',
+            'reload',
+            true,
+          )
         : '<p>Đợi chủ phòng chơi lại hoặc rời phòng.</p>') +
       act('leave', 'Về màn hình chính', 'arrow-left'),
     null,
@@ -583,7 +693,7 @@ function finish() {
   if (host)
     bind('again', () => {
       if (local) solo()
-      else send({ cmd: 'start' })
+      else send({ cmd: s.mode === 2 ? 'lobby' : 'start' })
     })
   bind('leave', () => home())
   if (!local) {
@@ -653,6 +763,52 @@ function render() {
   $('boost').textContent = me?.rapid
     ? '» ' + Math.ceil(me.rapid / 30) + 's'
     : '◆ ' + Math.ceil((me?.shield || 0) / 30) + 's'
+  $('br').hidden = s.mode !== 2
+  if (s.mode === 2) {
+    const u = fleet[me.kind],
+      outside = Math.hypot(me.x - 21, me.y - 13) > s.radius
+    $('stage').textContent =
+      s.alive +
+      ' sống · ' +
+      (s.time >= 3600
+        ? 'Bo cuối'
+        : (s.time % 900 < 300 ? 'Bo sau ' : 'Bo thu ') +
+          Math.ceil(((s.time % 900 < 300 ? 300 : 900) - (s.time % 900)) / 30) +
+          's')
+    $('kills').textContent = me.kills
+    $('notice').textContent = s.delay
+      ? 'Battle Royale · ' + Math.ceil(s.delay / 30)
+      : !me.h
+        ? 'Đã bị loại · Đang xem'
+        : outside
+          ? 'Ngoài bo! Vào vùng sáng'
+          : ''
+    $('boost').hidden = true
+    $('skill').disabled = !!(me.cd || !me.h || s.delay)
+    $('skill').textContent =
+      (me.cd ? Math.ceil(me.cd / 30) + 's' : 'Q') + ' · ' + u.skill
+    $('skill').title = u.desc
+    $('effects').textContent = Object.entries({
+      hidden: 'Ẩn',
+      slow: 'Chậm',
+      jam: 'Kẹt đạn',
+      marked: 'Lộ diện',
+      shield: 'Khiên',
+      boost: 'Tốc độ',
+      haste: 'Liên thanh',
+      scan: 'Ra đa',
+      armor: 'Giảm đòn',
+    })
+      .filter(([k]) => me[k])
+      .map(
+        ([k, v]) =>
+          v + (k === 'hidden' ? '' : ' ' + Math.ceil(me[k] / 30) + 's'),
+      )
+      .join(' · ')
+    $('cards').hidden = !me.card || !me.h
+    if (me.card)
+      $('seconds').textContent = 'Chọn thẻ · ' + Math.ceil(me.card / 30) + 's'
+  }
   if (s.end) {
     if (view !== 'end') finish()
     return
@@ -687,6 +843,13 @@ function input() {
     prev = str
   }
 }
+bind('skill', () => send({ cmd: 'skill' }))
+cards.forEach((v, i) => {
+  const button = document.createElement('button')
+  button.textContent = i + 1 + ' · ' + v
+  button.onclick = () => send({ cmd: 'card', i })
+  $('cards').append(button)
+})
 onkeydown = (e) => {
   audio()
   if (panel.open) {
@@ -695,6 +858,10 @@ onkeydown = (e) => {
     return
   }
   if (!s?.run) return
+  if (s.mode === 2 && !e.repeat) {
+    if (e.code === 'KeyQ') send({ cmd: 'skill' })
+    if (/^Digit[123]$/.test(e.code)) send({ cmd: 'card', i: +e.key - 1 })
+  }
   if (e.key === 'Escape' && !e.repeat) {
     e.preventDefault()
     pause()

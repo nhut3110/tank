@@ -23,3 +23,9 @@ The browser persists preferences and nickname locally and caches static assets o
 ## Art
 
 Original arcade illustrations and sprite atlases generated for Tank Front. Be Vietnam Pro, Pixelarticons and qrcode-generator are bundled locally. See public/licenses.txt.
+
+## Battle Royale
+
+Tạo phòng → Battle Royale. Two to eight players, last survivor wins. Each participant confirms a chassis in the lobby. Duplicate choices are allowed. Q or the skill button activates the class ability. Red gifts have randomized effects, purple cards offer a timed tradeoff (1–3), and cyan air drops restore armor and give a short shield. Bushes hide tanks beyond three tiles unless marked or detected by radar. Shots can reveal an approximate firing direction.
+
+The server checks selection, movement, hits, pickups, cooldowns and shrinking-zone damage. Four 30-second phases each allow 10 seconds before contracting for 20 seconds. After the last phase all remaining tanks take damage. Simultaneous elimination is a draw. New players can join only in the lobby. Run `node royale.cjs` with the same URL option as the smoke test.
