@@ -108,14 +108,14 @@ test('AI can reach and defeat a stationary player on every map', () => {
 })
 import { fleet, circle, command } from './public/royale.mjs'
 import { frame } from './public/core.mjs'
-function royale(n = 2) {
+function royale(n = 2, map = 0) {
   const r = { clients: new Map() },
     clients = []
   for (let i = 0; i < n; i++) {
     const p = new Socket()
     join(r, p, 'Pilot' + i)
     clients.push(p)
-    if (!i) p.receive('{"cmd":"config","mode":2}')
+    if (!i) p.receive(JSON.stringify({ cmd: 'config', mode: 2, map }))
     p.receive(JSON.stringify({ cmd: 'choose', kind: i }))
   }
   clients[0].receive('{"cmd":"start"}')
@@ -197,4 +197,29 @@ test('BR starts at two with default tanks and refuses an eleventh slot', () => {
     assert.equal(room.s.players.length, size)
     assert.ok(room.s.players.every((p) => p.kind === 0))
   }
+})
+
+test('royale limits initial loot, separates rewards and removes expired items', () => {
+  for (const map of [0, 1, 2])
+    for (const n of [2, 6, 10]) {
+      const r = royale(n, map),
+        s = r.s
+      assert.equal(s.map, map)
+      assert.ok(s.drops.length <= (n === 2 ? 2 : n === 6 ? 3 : 4))
+      assert.ok(s.drops.length > 0)
+      for (const d of s.drops) {
+        assert.ok(
+          s.drops.every(
+            (o) => o === d || Math.hypot(o.x - d.x, o.y - d.y) >= 6,
+          ),
+        )
+        assert.ok(
+          s.bushes.every((o) => Math.hypot(o.x - d.x, o.y - d.y) >= 1.95),
+        )
+      }
+      s.delay = 0
+      s.time = 659
+      tick(r)
+      assert.equal(s.drops.length, 0)
+    }
 })

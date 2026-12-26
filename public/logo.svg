@@ -1,21 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 535 258">
-<defs>
-<linearGradient id="ice" x2="0" y2="1"><stop stop-color="#fff"/><stop offset=".52" stop-color="#fffcf2"/><stop offset=".53" stop-color="#e5e9f2"/><stop offset="1" stop-color="#c5d1e5"/></linearGradient>
-<linearGradient id="gold" x2="0" y2="1"><stop stop-color="#ffeb77"/><stop offset=".51" stop-color="#ffd636"/><stop offset=".52" stop-color="#ffbc11"/><stop offset="1" stop-color="#ff9409"/></linearGradient>
-<path id="T" d="M0 0H90V31H62V100H28V31H0Z"/>
-<path id="A" fill-rule="evenodd" d="M0 100V16H8V8H16V0H74V8H82V16H90V100H58V77H32V100ZM32 28V51H58V28Z"/>
-<path id="N" d="M0 0H31L61 46V0H90V100H60L29 53V100H0Z"/>
-<path id="K" d="M0 0H32V36H44L61 0H94L69 49L94 100H58L43 64H32V100H0Z"/>
-<path id="F" d="M0 0H90V28H33V41H80V68H33V100H0Z"/>
-<path id="R" fill-rule="evenodd" d="M0 0H76V7H83V14H90V55H83V62H73L93 100H57L41 68H32V100H0ZM32 26V44H59V26Z"/>
-<path id="O" fill-rule="evenodd" d="M0 15H7V7H15V0H75V7H83V15H90V85H83V93H75V100H15V93H7V85H0ZM32 28V72H58V28Z"/>
-<g id="top"><use xlink:href="#T"/><use xlink:href="#A" x="100"/><use xlink:href="#N" x="200"/><use xlink:href="#K" x="300"/></g>
-<g id="bottom"><use xlink:href="#F"/><use xlink:href="#R" x="100"/><use xlink:href="#O" x="200"/><use xlink:href="#N" x="300"/><use xlink:href="#T" x="400"/></g>
-<path id="star" d="M444 4l14 30h34v7l-26 20 10 34h-7l-25-18-26 18h-7l10-34-26-20v-7h35z"/>
-</defs>
-<g transform="translate(33 10) skewX(-6)">
-<g stroke="#070b1b" stroke-width="17" stroke-linejoin="round"><use xlink:href="#top" y="7"/><use xlink:href="#star" y="7"/><use xlink:href="#bottom" y="128"/></g>
-<use xlink:href="#top" y="10" fill="#607299"/><use xlink:href="#top" fill="url(#ice)"/>
-<use xlink:href="#star" y="9" fill="#bc4b0a"/><use xlink:href="#star" fill="url(#gold)"/>
-<use xlink:href="#bottom" y="129" fill="#b8410b"/><use xlink:href="#bottom" y="119" fill="url(#gold)"/>
-</g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 456 216" role="img" aria-label="Tank Front">
+  <defs>
+    <linearGradient id="ivory" x2="0" y2="1">
+      <stop stop-color="#fff"/><stop offset=".52" stop-color="#fffcf4"/><stop offset="1" stop-color="#c7d6d4"/>
+    </linearGradient>
+    <linearGradient id="brass" x2="0" y2="1">
+      <stop stop-color="#ffe277"/><stop offset=".5" stop-color="#ffbf24"/><stop offset="1" stop-color="#f79712"/>
+    </linearGradient>
+    <path id="top" fill-rule="evenodd" d="M0 0H87V25H60V99H26V25H0Z M77 99L101 0H149L173 99H139L136 82H113L110 99Z M117 62H132L125 20Z M177 99V0H209L234 50V0H264V99H232L207 49V99Z M272 0H305V39L328 0H364L332 47L364 99H326L305 58V99H272Z"/>
+    <path id="bottom" fill-rule="evenodd" d="M0 0H73V24H32V41H66V63H32V99H0Z M79 99V0H151L163 12V54L152 64L168 99H132L119 68H111V99Z M111 23V46H132V23Z M172 13L185 0H247L260 13V86L247 99H185L172 86Z M205 24V75H227V24Z M268 99V0H301L325 50V0H355V99H323L298 49V99Z M361 0H440V25H417V99H384V25H361Z"/>
+    <pattern id="wear" patternUnits="userSpaceOnUse" width="93" height="81">
+      <path d="M6 12h1v1H6zm6 2l15 -4 -12 4zm34 13h3l-2 2zm-3 4h1v1h-1zM18 52l3 1 -3 1zm60 9h2v2h-2zM74 66h1v1h-1zM23 72l12 -4 -9 4zM57 5h2v1h-2zM52 7h1v1h-1zM3 35h2v2h-2z" fill="#342511" opacity=".38"/>
+    </pattern>
+  </defs>
+  <g transform="translate(32,2) skewX(-9) scale(.96,1)">
+    <use href="#top" y="5" fill="#587175"/><use href="#top" fill="url(#ivory)"/><use href="#top" fill="url(#wear)"/>
+    <path fill="#ffbf29" d="M376 0H393L378 99H361Z M400 0H417L402 99H385Z M424 0H441L426 99H409Z" transform="translate(6) scale(.98 1)"/>
+    <use href="#bottom" y="113" fill="#8f4a0d"/><use href="#bottom" y="108" fill="url(#brass)"/><use href="#bottom" y="108" fill="url(#wear)"/>
+  </g>
+</svg>

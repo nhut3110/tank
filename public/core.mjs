@@ -25,35 +25,45 @@ export function terrain(map, mode) {
   for (let side of [0, 1]) {
     const X = (x, n = 1) => (side ? 21 - x - n : x)
     if (map === 0) {
-      row(X(2, 3), 2, 3)
-      row(X(6), 2, 2, 'steel', true)
+      // Two small groves shelter the approach to the river.
+      row(X(2, 2), 2, 2, 'tree')
+      row(X(3), 3, 1, 'rock')
+      row(X(5, 2), 2, 2)
+      row(X(6), 3, 1, 'steel')
       row(X(1, 3), 5, 3, 'water')
       row(X(1, 2), 6, 2, 'water')
-      row(X(5, 3), 6, 3)
+      row(X(5, 2), 6, 2)
       row(X(5), 5, 1)
-      row(X(2), 8, 2, 'brick', true)
-      row(X(4, 2), 10, 2, 'rock')
+      row(X(2), 8, 1, 'tree')
+      row(X(2), 9, 1, 'rock')
+      row(X(4, 2), 10, 2, 'brick')
       row(X(9), 5, 1, 'steel')
+      row(X(8), 8, 1, 'tree')
     } else if (map === 1) {
-      row(X(1), 1, 2, 'rock', true)
-      row(X(4, 3), 2, 3)
-      row(X(3), 4, 3, 'brick', true)
+      row(X(1, 2), 2, 2, 'rock')
+      row(X(2), 3, 1, 'rock')
+      row(X(5, 2), 2, 2)
+      row(X(3), 5, 2, 'brick', true)
       row(X(4), 6, 1, 'steel')
       row(X(0, 2), 8, 2, 'rock')
       row(X(6), 5, 2, 'rock', true)
+      row(X(7), 6, 1, 'rock')
       row(X(6, 2), 8, 2)
-      row(X(3, 2), 10, 2)
+      row(X(3, 2), 10, 2, 'rock')
       row(X(8), 3, 1, 'steel')
     } else {
-      row(X(2), 1, 3, 'brick', true)
+      row(X(2), 1, 2, 'tree', true)
+      row(X(3), 2, 1, 'rock')
       row(X(4, 3), 3, 3, 'water')
-      row(X(5), 4, 1, 'water')
-      row(X(8), 1, 2, 'rock', true)
-      row(X(1, 3), 6, 3, 'steel')
-      row(X(1), 7, 1)
+      row(X(5, 2), 4, 2, 'water')
+      row(X(8), 1, 1, 'rock')
+      row(X(8), 2, 1, 'tree')
+      row(X(1, 2), 6, 2, 'brick')
+      row(X(1), 7, 1, 'steel')
       row(X(5, 3), 7, 3)
       row(X(7, 3), 5, 3, 'water')
-      row(X(4), 9, 3, 'rock', true)
+      row(X(4), 9, 2, 'rock', true)
+      row(X(3), 10, 1, 'tree')
       row(X(0, 2), 10, 2)
     }
     if (!mode) row(X(9), 11, 2, 'brick', true)
@@ -341,6 +351,7 @@ export function tick(r) {
   if (!s?.run || s.pause || s.end || s.pick) return
   if (s.mode === 2) return stepBR(r, TTL)
   s.time++
+  s.drops = s.drops.filter((d) => d.until > s.time)
   if (s.delay && --s.delay) return
   if (!s.bots.length && s.left) {
     reinforce(s)
@@ -393,9 +404,17 @@ export function tick(r) {
           big = true
           if (hit.bot) {
             s.kills++
-            if (s.kills % 3 === 0) {
-              s.drops.push({ x: hit.x, y: hit.y, type: (s.kills / 3) % 3 })
-              if (s.drops.length > 10) s.drops.shift()
+            if (
+              s.kills % 3 === 0 &&
+              s.drops.length < 2 &&
+              !s.drops.some((d) => dist(d, hit) < 3.5)
+            ) {
+              s.drops.push({
+                x: hit.x,
+                y: hit.y,
+                type: (s.kills / 3) % 3,
+                until: s.time + 450,
+              })
             }
           }
         }

@@ -102,45 +102,260 @@ export const cards = [
 ]
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
 export const center = { x: 21, y: 13 }
+// Half-map layouts rotate 180º rather than repeating the same quarter.
+// Cover is grouped into groves, ridges and small fortified positions.
+const routes = [
+  {
+    // Pine valley: follow the curving trails around the basin.
+    tree: [
+      [2, 2],
+      [3, 2],
+      [3, 3],
+      [6, 1],
+      [15, 3],
+      [16, 3],
+      [16, 4],
+      [30, 2],
+      [32, 2],
+      [37, 8],
+      [38, 8],
+      [37, 9],
+      [9, 10],
+      [10, 10],
+      [25, 8],
+    ],
+    rock: [
+      [4, 3],
+      [15, 4],
+      [17, 4],
+      [29, 2],
+      [37, 7],
+      [11, 10],
+      [25, 9],
+      [26, 9],
+      [5, 11],
+    ],
+    water: [
+      [10, 3],
+      [11, 3],
+      [12, 3],
+      [11, 4],
+      [12, 4],
+      [13, 4],
+      [12, 5],
+      [13, 5],
+    ],
+    brick: [
+      [5, 7],
+      [6, 7],
+      [7, 7],
+      [7, 6],
+      [18, 8],
+      [19, 8],
+      [20, 8],
+      [29, 6],
+      [30, 6],
+      [33, 11],
+      [34, 11],
+      [35, 11],
+      [22, 2],
+      [23, 2],
+    ],
+    steel: [
+      [6, 6],
+      [19, 9],
+      [31, 6],
+      [34, 10],
+      [24, 2],
+    ],
+    bushes: [
+      [3, 9],
+      [9, 3],
+      [12.8, 9.5],
+      [18, 3.7],
+      [23.2, 6],
+      [29.6, 10.6],
+      [32, 4],
+      [39, 6.5],
+      [16, 12],
+    ],
+  },
+  {
+    // Red mesas: broken ridgelines and a narrow central pass.
+    rock: [
+      [2, 5],
+      [3, 5],
+      [4, 6],
+      [5, 6],
+      [6, 6],
+      [6, 7],
+      [7, 7],
+      [12, 1],
+      [13, 2],
+      [14, 2],
+      [15, 2],
+      [16, 3],
+      [17, 3],
+      [18, 4],
+      [13, 10],
+      [14, 10],
+      [15, 10],
+      [16, 11],
+      [17, 11],
+      [18, 11],
+      [27, 4],
+      [28, 4],
+      [29, 5],
+      [30, 5],
+      [31, 6],
+      [31, 7],
+      [32, 7],
+      [38, 2],
+      [38, 3],
+      [39, 3],
+      [40, 3],
+      [37, 11],
+      [38, 11],
+    ],
+    steel: [
+      [10, 5],
+      [23, 2],
+      [33, 10],
+      [5, 11],
+      [22, 8],
+    ],
+    brick: [
+      [9, 5],
+      [9, 6],
+      [9, 7],
+      [23, 3],
+      [24, 3],
+      [25, 3],
+      [23, 8],
+      [24, 8],
+      [33, 9],
+      [34, 9],
+      [4, 11],
+      [4, 10],
+    ],
+    bushes: [
+      [2, 3],
+      [6, 9.5],
+      [12, 5],
+      [16, 6],
+      [21, 2],
+      [26, 7.5],
+      [32, 2.5],
+      [36, 6],
+      [12, 12],
+    ],
+  },
+  {
+    // Frozen inlets with short routes over exposed ice.
+    tree: [
+      [3, 1],
+      [4, 1],
+      [4, 2],
+      [3, 3],
+      [5, 10],
+      [6, 10],
+      [7, 11],
+      [18, 4],
+      [19, 4],
+      [32, 3],
+      [33, 3],
+      [33, 4],
+      [37, 9],
+      [38, 9],
+      [38, 10],
+    ],
+    rock: [
+      [5, 2],
+      [5, 11],
+      [18, 5],
+      [19, 5],
+      [20, 5],
+      [32, 4],
+      [37, 10],
+      [30, 11],
+      [31, 11],
+    ],
+    water: [
+      [9, 6],
+      [10, 6],
+      [11, 6],
+      [12, 6],
+      [11, 7],
+      [12, 7],
+      [13, 7],
+      [14, 7],
+      [13, 8],
+      [14, 8],
+      [15, 8],
+      [14, 9],
+      [24, 2],
+      [25, 2],
+      [26, 2],
+      [24, 3],
+      [25, 3],
+      [25, 4],
+      [26, 4],
+      [26, 5],
+      [27, 5],
+      [27, 6],
+      [28, 6],
+    ],
+    brick: [
+      [4, 6],
+      [5, 6],
+      [6, 6],
+      [10, 2],
+      [11, 2],
+      [12, 2],
+      [18, 10],
+      [19, 10],
+      [24, 9],
+      [25, 9],
+      [26, 9],
+      [34, 7],
+      [34, 8],
+      [34, 9],
+      [37, 4],
+      [38, 4],
+    ],
+    steel: [
+      [11, 3],
+      [20, 10],
+      [24, 10],
+      [33, 7],
+      [39, 4],
+    ],
+    bushes: [
+      [3, 8],
+      [7, 3],
+      [10, 9],
+      [15, 4],
+      [21.8, 7.4],
+      [28, 3],
+      [30.5, 8.7],
+      [36, 2],
+      [39, 7],
+    ],
+  },
+]
 export function landscape(map) {
   const walls = [],
     bushes = []
-  for (const sx of [-1, 1])
-    for (const sy of [-1, 1]) {
-      const at = (x, y) => ({ x: 21 + sx * x, y: 13 + sy * y })
-      const row = (x, y, n, t, v = false) => {
-        for (let i = 0; i < n; i++) {
-          let p = at(x + (v ? 0 : i) + 0.5, y + (v ? i : 0) + 0.5)
-          walls.push({
-            x: p.x - 0.5,
-            y: p.y - 0.5,
-            t,
-            h: t === 'brick' ? 3 : 99,
-          })
-        }
+  for (const [t, list] of Object.entries(routes[map])) {
+    for (const [x, y] of list) {
+      if (t === 'bushes') {
+        bushes.push({ x, y }, { x: 42 - x, y: 26 - y })
+        continue
       }
-      row(2, 3, 3, 'brick')
-      row(6, 1, 2, 'rock', true)
-      row(8, 6, 4, 'brick')
-      row(14, 2, 3, 'steel', true)
-      row(16, 9, 3, 'brick')
-      row(3, 8, 3, map === 1 ? 'rock' : 'water', true)
-      row(10, 10, 3, 'rock')
-      row(18, 4, 2, 'rock')
-      row(7, 8, 1, 'steel')
-      if (map === 2) row(12, 1, 2, 'water')
-      for (const pair of [
-        [2, 6],
-        [6, 5],
-        [10, 2],
-        [14, 8],
-        [17, 1],
-        [19, 7],
-        [7, 11],
-        [4, 1],
-      ])
-        bushes.push(at(...pair))
+      const h = t === 'brick' ? 3 : 99
+      walls.push({ x, y, t, h }, { x: 41 - x, y: 25 - y, t, h })
     }
+  }
   return { walls, bushes }
 }
 const key = (x, y) => Math.floor(x) + 42 * Math.floor(y)
@@ -152,33 +367,31 @@ export function startBR(r) {
     alive: s.players.length,
   })
   r.grid = new Map(s.walls.map((w) => [key(w.x, w.y), w]))
-  for (const sx of [-1, 1])
-    for (const sy of [-1, 1]) {
-      for (const [x, y, type] of [
-        [13, 6, 0],
-        [5, 7, 2],
-        [8, 3, 0],
-        [1, 10, 0],
-        [16, 4, 2],
-      ])
-        s.drops.push({ x: 21 + sx * x, y: 13 + sy * y, type })
-    }
   const offset = Math.random() * Math.PI * 2
   s.players.forEach((p, i) => {
     const a = offset + (i * 2 * Math.PI) / s.players.length,
       unit = fleet[p.kind]
-    let x, y
-    for (let j = 0; j < 30; j++) {
-      const b = a + 0.04 * (j % 2 ? 1 : -1) * Math.ceil(j / 2)
-      x = Math.floor(21 + 16 * Math.cos(b)) + 0.5
-      y = Math.floor(13 + 10 * Math.sin(b)) + 0.5
-      if (
-        !r.grid.has(key(x, y)) &&
-        !s.drops.some((d) => dist(d, { x, y }) < 1.2) &&
-        !s.players.slice(0, i).some((o) => dist(o, { x, y }) < 3)
-      )
-        break
-    }
+    // Pick the nearest legal cell to each evenly spaced starting position.
+    const tx = 21 + 16 * Math.cos(a),
+      ty = 13 + 10 * Math.sin(a)
+    let x,
+      y,
+      best = Infinity
+    for (let row = 0; row < 26; row++)
+      for (let col = 0; col < 42; col++) {
+        const v = { x: col + 0.5, y: row + 0.5 }
+        const cost = Math.hypot(v.x - tx, v.y - ty)
+        if (
+          cost >= best ||
+          r.grid.has(key(v.x, v.y)) ||
+          s.bushes.some((b) => dist(b, v) < 1.45) ||
+          s.players.slice(0, i).some((o) => dist(o, v) < 3)
+        )
+          continue
+        x = v.x
+        y = v.y
+        best = cost
+      }
     Object.assign(p, {
       x,
       y,
@@ -199,6 +412,10 @@ export function startBR(r) {
       card: 0,
     })
   })
+  supply(r, 0)
+  supply(r, 2)
+  if (s.alive > 5) supply(r, 0)
+  if (s.alive > 8) supply(r, 2)
 }
 function shoot(s, p, dmg, speed, offset = 0) {
   s.shots.push({
@@ -307,19 +524,34 @@ function loot(s, p, d) {
       break
   }
 }
+// Preserve a gap between rewards. At most one drop is reserved for the plane.
 function supply(r, type) {
   const s = r.s
-  for (let i = 0; i < 60; i++) {
-    const a = Math.random() * Math.PI * 2,
-      d = Math.random() * Math.min(11, s.radius * 0.72)
-    const x = Math.floor(21 + Math.cos(a) * d) + 0.5,
-      y = Math.floor(13 + Math.sin(a) * d) + 0.5
-    if (r.grid.has(key(x, y)) || s.drops.some((o) => dist(o, { x, y }) < 1))
+  if (s.radius < 4 || s.drops.length + (s.plane ? 1 : 0) >= dropCap(s)) return
+  for (let i = 0; i < 90; i++) {
+    const a = Math.random() * Math.PI * 2
+    const d = Math.sqrt(Math.random()) * Math.min(19, s.radius * 0.77)
+    const pos = {
+      x: Math.floor(21 + Math.cos(a) * d) + 0.5,
+      y: Math.floor(13 + Math.sin(a) * d) + 0.5,
+    }
+    if (
+      pos.y < 1 ||
+      pos.y > 25 ||
+      r.grid.has(key(pos.x, pos.y)) ||
+      s.players.some((p) => p.h && dist(p, pos) < 2.5) ||
+      s.bushes.some((b) => dist(b, pos) < 1.95) ||
+      s.drops.some((o) => dist(o, pos) < 6) ||
+      (s.plane && dist(s.plane, pos) < 6)
+    )
       continue
-    if (type === 1) s.plane = { x, y, eta: 150 }
-    else s.drops.push({ x, y, type })
-    break
+    if (type === 1) s.plane = { ...pos, eta: 150 }
+    else s.drops.push({ ...pos, type, until: s.time + 660 })
+    return
   }
+}
+export function dropCap(s) {
+  return Math.min(2 + Math.ceil(s.alive / 3), Math.ceil(s.radius / 5))
 }
 export function stepBR(r, ttl) {
   const s = r.s
@@ -329,14 +561,19 @@ export function stepBR(r, ttl) {
   }
   s.time++
   s.radius = circle(s.time)
-  if (s.time % 600 === 120) supply(r, 1)
-  if (s.time % 240 === 0) supply(r, s.time % 480 ? 0 : 2)
+  s.drops = s.drops.filter(
+    (d) => d.until > s.time && dist(d, center) < s.radius + 0.5,
+  )
+  const room = Math.max(0, dropCap(s) - (s.plane ? 1 : 0))
+  if (s.drops.length > room) s.drops.splice(0, s.drops.length - room)
+  if (s.time % 900 === 120) supply(r, 1)
+  if (s.time % 450 === 0) supply(r, s.time % 900 ? 0 : 2)
   if (s.plane && !--s.plane.eta) {
-    s.drops.push({ x: s.plane.x, y: s.plane.y, type: 1 })
+    if (s.radius >= 4)
+      s.drops.push({ x: s.plane.x, y: s.plane.y, type: 1, until: s.time + 540 })
     s.plane = null
   }
   s.fx = s.fx.filter((f) => --f.life > 0)
-  s.drops = s.drops.filter((d) => dist(d, center) <= s.radius + 1)
   for (const p of s.players) {
     if (!p.h) continue
     for (const k of [

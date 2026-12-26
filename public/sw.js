@@ -1,4 +1,4 @@
-const VERSION = 'tank-front-03-2'
+const VERSION = 'tank-front-04-0'
 const files = [
   '/',
   '/game.js',
@@ -9,15 +9,20 @@ const files = [
   '/style.css',
   '/logo.svg',
   '/pilot.svg',
-  '/sunset.webp',
-  '/armor.webp',
-  '/terrain.webp',
+  '/frontier.webp',
+  '/pine.webp',
+  '/mesa.webp',
+  '/ice.webp',
+  '/objects.webp',
+  '/vehicles.webp',
   '/font.css',
   '/qrcode.mjs',
 ]
-for (const lang of ['latin', 'latin-ext', 'extra', 'vietnamese'])
+for (const lang of ['latin', 'latin-ext', 'extra', 'vietnamese']) {
+  files.push('/barlow-condensed-' + lang + '-800-normal.woff2')
   for (const w of [600, 900])
     files.push('/be-vietnam-pro-' + lang + '-' + w + '-normal.woff2')
+}
 self.addEventListener('install', (e) =>
   e.waitUntil(
     (async () => {

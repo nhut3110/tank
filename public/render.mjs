@@ -1,567 +1,746 @@
-import { landscape, colors as paint } from './royale.mjs'
+import { landscape, fleet } from './royale.mjs'
 import { terrain } from './core.mjs'
-const atlas = new Image(),
-  armor = new Image()
-atlas.src = '/terrain.webp'
-armor.src = '/armor.webp'
-export const ready = Promise.all([atlas.decode(), armor.decode()])
-const pi = Math.PI,
+
+const load = (name) => {
+  const i = new Image()
+  i.src = '/' + name + '.webp'
+  return i
+}
+const grounds = ['pine', 'mesa', 'ice'].map(load),
+  armor = load('vehicles'),
+  props = load('objects')
+const tau = Math.PI * 2,
   X = 64,
   Y = 56,
-  W = X * 21,
-  H = Y * 13
-const colors = [
-  ['#66a44e', '#437b49', '#95bd59', '#c69962', '#d7b272', '#24513b'],
-  ['#d9834e', '#bd6744', '#fba65b', '#e49959', '#f4b967', '#874139'],
-  ['#b5ddee', '#94bedf', '#e5faff', '#85aed5', '#c8e0ef', '#557899'],
-]
-const rect = (g, col, x, y, w, h) => {
-  g.fillStyle = col
-  g.fillRect(Math.floor(x), Math.floor(y), w, h)
+  W = 21 * X,
+  H = 13 * Y
+const clamp = (v, a, b) => Math.max(a, Math.min(v, b))
+const surface = (w, h) => {
+  const el = document.createElement('canvas')
+  el.width = w
+  el.height = h
+  return el
 }
-const sprite = (g, i, x, y, w, h) => {
-  const u = atlas.width / 4,
-    v = atlas.height / 4
+const hulls = [],
+  guns = []
+// Keep gun pivot and track origin independent. The turret overlaps the hatch, not the treads.
+function prepareUnits() {
+  const u = armor.width / 4,
+    v = armor.height / 3
+  for (let i = 0; i < 12; i++) {
+    const hull = surface(220, 220),
+      gun = surface(220, 220),
+      g = hull.getContext('2d'),
+      a = gun.getContext('2d')
+    const draw = (ctx) =>
+      ctx.drawImage(
+        armor,
+        (i % 4) * u,
+        Math.floor(i / 4) * v,
+        u,
+        v,
+        -108,
+        -111,
+        216,
+        216,
+      )
+    const half = [39, 46, 40, 43, 40, 32, 42, 38, 37, 38, 40, 39][i]
+    for (const ctx of [g, a]) {
+      ctx.translate(110, 110)
+      ctx.imageSmoothingQuality = 'high'
+    }
+    g.save()
+    g.beginPath()
+    g.rect(-108, -74, 216, 181)
+    g.clip()
+    draw(g)
+    g.restore()
+    g.fillStyle = '#242733'
+    g.beginPath()
+    g.roundRect(-12, -74, 24, 33, 4)
+    g.fill()
+    g.fillStyle = '#13191e'
+    g.beginPath()
+    g.ellipse(0, -4, half - 1, 44, 0, 0, tau)
+    g.fill()
+    a.save()
+    a.beginPath()
+    a.rect(-14, -110, 28, 69)
+    a.roundRect(-half, -52, half * 2, 94, i === 3 || i === 8 ? 37 : 20)
+    a.clip()
+    draw(a)
+    a.restore()
+    hulls.push(hull)
+    guns.push(gun)
+  }
+}
+export const ready = Promise.all(
+  [props, armor, ...grounds].map((i) => i.decode()),
+).then(prepareUnits)
+function circle(g, x, y, r, fill, stroke, line = 1) {
+  g.beginPath()
+  g.arc(x, y, r, 0, tau)
+  if (fill) {
+    g.fillStyle = fill
+    g.fill()
+  }
+  if (stroke) {
+    g.strokeStyle = stroke
+    g.lineWidth = line
+    g.stroke()
+  }
+}
+function glow(g, x, y, r, color) {
+  const grad = g.createRadialGradient(x, y, 0, x, y, r)
+  grad.addColorStop(0, color)
+  grad.addColorStop(1, color.slice(0, 7) + '00')
+  g.fillStyle = grad
+  g.fillRect(x - r, y - r, 2 * r, 2 * r)
+}
+function shadow(g, x, y, w, h) {
+  g.save()
+  g.translate(x + 5, y + 6)
+  g.scale(w, h)
+  const gradient = g.createRadialGradient(0, 0, 0.1, 0, 0, 1)
+  gradient.addColorStop(0, '#171516ba')
+  gradient.addColorStop(0.7, '#1714175a')
+  gradient.addColorStop(1, '#14131200')
+  g.fillStyle = gradient
+  g.fillRect(-1, -1, 2, 2)
+  g.restore()
+}
+function asset(g, i, x, y, w, h = w, rotation = 0) {
+  const u = props.width / 4
+  g.save()
+  g.translate(x, y)
+  if (rotation) g.rotate(rotation)
   g.drawImage(
-    atlas,
-    (i % 4) * u,
-    Math.floor(i / 4) * v,
-    u,
-    v,
-    Math.round(x - w / 2),
-    Math.round(y - h),
+    props,
+    (i % 4) * u + 2,
+    Math.floor(i / 4) * u + 2,
+    u - 4,
+    u - 4,
+    -w / 2,
+    -h / 2,
     w,
     h,
   )
+  g.restore()
 }
-function shadow(g, x, y, w, h) {
-  g.fillStyle = '#0c152d4a'
-  g.beginPath()
-  g.ellipse(x + 3, y, w, h, 0, 0, pi * 2)
-  g.fill()
-}
-function ground(g, s, ox, oy, W = 1344, H = 728) {
-  const m = s.map,
-    p = colors[m]
-  let seed = 82713 + m
-  const rand = () =>
-    (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296
-  rect(g, p[5], -ox, -oy, W + ox * 2 + 1, H + oy * 2 + 1)
-  // Stagger several layers of foreground foliage around the playfield.
-  for (let y = -oy + 40; y < H + oy + 160; y += 55)
-    for (let x = -ox - 55; x < W + ox + 100; x += 68) {
-      if (y > 130 && y < H && x > 75 && x < W - 75) continue
-      let h = 90 + rand() * 74
-      sprite(
-        g,
-        4 * m + (rand() < 0.48 ? 0 : rand() < 0.7 ? 1 : 2),
-        x + rand() * 52,
-        y + rand() * 26,
-        h,
-        h,
-      )
+// Follow only exposed cell edges. Each curved shoreline encloses a whole lake.
+function lakes(g, s) {
+  const cells = s.walls.filter((w) => w.t === 'water'),
+    ice = s.map === 2
+  if (!cells.length) return
+  const outline = new Path2D(),
+    edges = new Map(),
+    rim = []
+  const has = (x, y) => cells.some((c) => c.x === x && c.y === y)
+  for (const { x, y } of cells) {
+    for (const [dx, dy, a, b, c, d] of [
+      [0, -1, 0, 0, 1, 0],
+      [1, 0, 1, 0, 1, 1],
+      [0, 1, 1, 1, 0, 1],
+      [-1, 0, 0, 1, 0, 0],
+    ]) {
+      if (has(x + dx, y + dy)) continue
+      const start = (y + b) * 64 + x + a
+      if (!edges.has(start)) edges.set(start, [])
+      edges.get(start).push((y + d) * 64 + x + c)
     }
-  rect(g, '#112136', -9, -9, W + 18, H + 18)
-  for (let x = 0; x < W; x += X)
-    for (let y of [-7, H]) rect(g, '#677273', x, y, X - 3, 6)
-  for (let y = 0; y < H; y += Y)
-    for (let x of [-7, W]) rect(g, '#646e70', x, y, 6, Y - 3)
-  const road = (x, y) =>
-    Math.min(
-      Math.abs(x - W / 2 + 19 * Math.sin(y / 81)) - 55,
-      Math.abs(y - 209 + 16 * Math.sin(x / 78 + m)) - 45,
-      Math.abs(y - 478 + 19 * Math.sin(x / 91)) - 43,
-      Math.abs(Math.abs(x - W / 2) - 435 + 30 * Math.sin(y / 107)) - 42,
-    )
-  for (let y = 0; y < H; y += 4)
-    for (let x = 0; x < W; x += 4) {
-      const n =
-        Math.sin(x / 26 + Math.sin(y / 25)) +
-        Math.cos(y / 17 + x / 28) +
-        Math.cos(x / 44 - y / 54) +
-        rand() * 1.75
-      const r = road(x, y) + n * 4
-      const idx = r < 0 ? (n < 0.4 ? 3 : 4) : n < -0.65 ? 1 : n > 2.6 ? 2 : 0
-      rect(g, p[idx], x, y, 4, 4)
+  }
+  const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+  while (edges.size) {
+    const start = edges.keys().next().value
+    let id = start,
+      previous = null
+    const ring = []
+    while (edges.has(id)) {
+      const choices = edges.get(id)
+      // Diagonally touching pools share a vertex. Follow the clockwise bank.
+      const right = { 1: 64, 64: -1, '-1': -64, '-64': 1 }[id - previous]
+      const index = choices.findIndex((v) => v - id === right)
+      const next = choices.splice(Math.max(0, index), 1)[0]
+      const x = (id % 64) * X,
+        y = Math.floor(id / 64) * Y
+      const p = [x + 4 * Math.sin(id * 9), y + 4 * Math.cos(id * 11)]
+      const q = mid(p, [(next % 64) * X, Math.floor(next / 64) * Y])
+      ring.push(p, q)
+      if ((id + next) % 5 === 1 || id % 3 === 0) rim.push(q)
+      if (!choices.length) edges.delete(id)
+      previous = id
+      id = next
+      if (id === start) break
     }
-  for (let i = 0; i < W * 4; i++) {
-    const x = rand() * W,
-      y = rand() * H,
-      u = rand(),
-      d = road(x, y)
-    rect(
-      g,
-      u < 0.5 ? '#132f4920' : '#fff6bd38',
-      x,
-      y,
-      3 + Math.floor(rand() * 8),
-      3,
+    outline.moveTo(...mid(ring.at(-1), ring[0]))
+    ring.forEach((point, i) =>
+      outline.quadraticCurveTo(
+        ...point,
+        ...mid(point, ring[(i + 1) % ring.length]),
+      ),
     )
-    if (d > 2 && i % 6 === 0) {
-      for (let j = 0; j < 3; j++) {
-        let a = x + j * 5,
-          b = y + rand() * 5
-        rect(g, p[1], a, b, 4, 6)
-        rect(g, p[2], a + 2, b - 4, 3, 6)
+    outline.closePath()
+  }
+  const water = g.createLinearGradient(0, 0, 270, 720)
+  water.addColorStop(0, ice ? '#284977' : '#15636b')
+  water.addColorStop(0.55, ice ? '#3887b8' : '#107075')
+  water.addColorStop(1, ice ? '#589fc7' : '#248c83')
+  for (const [col, width] of [
+    [ice ? '#6f829c50' : '#51372050', 22],
+    [ice ? '#e3f3ff' : '#857341', 14],
+    [ice ? '#b9e1fc' : '#c7ac72', 9],
+    ['#dffdf2', 4],
+  ]) {
+    g.strokeStyle = col
+    g.lineWidth = width
+    g.stroke(outline)
+  }
+  g.fillStyle = water
+  g.fill(outline)
+  g.save()
+  g.clip(outline)
+  for (const width of [72, 44, 27, 13, 5]) {
+    g.lineWidth = width
+    g.strokeStyle = ice ? '#a7f7ff30' : '#8bffde30'
+    g.stroke(outline)
+  }
+  for (const { x, y } of cells) {
+    for (let j = 0; j < 19; j++) {
+      const a = x * X + ((j * 29 + y * 17) % 64),
+        b = y * Y + ((j * 17 + x * 13) % 56)
+      g.strokeStyle = j % 3 ? '#ddffff42' : '#002e5033'
+      g.lineWidth = j % 4 === 0 ? 2.2 : 1
+      g.beginPath()
+      g.moveTo(a, b)
+      g.bezierCurveTo(a + 6, b - 2, a + 10, b + 2, a + 15, b)
+      g.stroke()
+    }
+    if (!ice && !has(x, y + 1)) {
+      for (const [dx, dy, r] of [
+        [42, 40, 6],
+        [34, 45, 3],
+        [51, 35, 3],
+      ]) {
+        circle(g, x * X + dx, y * Y + dy, r, '#42734b')
+        circle(g, x * X + dx, y * Y + dy - 1, r * 0.85, '#94bc59')
       }
-      if (i % 24 === 0) rect(g, '#fff4a2', x + 3, y - 3, 5, 4)
-    }
-    if (d < -8 && i % 13 === 0) {
-      rect(g, '#362d3238', x, y, 11, 6)
-      rect(g, '#fff2c862', x, y, 8, 3)
     }
   }
-  for (let i = 0; i < 160; i++) {
-    let x = rand() * W,
-      y = rand() * H
-    if (road(x, y) < 15 || x < 20 || x > W - 20) continue
-    sprite(g, 4 * m + 3, x, y, 16 + rand() * 29, 18 + rand() * 20)
+  g.restore()
+  for (const [x, y] of rim) {
+    const size = 20 + Math.sin(y + x) * 9
+    asset(g, ice ? 11 : 5, x, y, size, size * 0.86, 0.13 * x)
+    if (!ice) asset(g, 4, x - 10, y + 4, size * 0.7)
   }
-  for (let i = 0; i < 3; i++) {
+}
+function prop(g, w, m) {
+  if (w.t === 'water') return
+  const x = w.x * X + 32,
+    y = w.y * Y + 28
+  const noise = Math.sin(x * 11 + y * 17)
+  if (w.t === 'rock' || w.t === 'tree') {
+    const tree = w.t === 'tree',
+      size = tree ? 110 + noise * 10 : 87 + noise * 6
+    shadow(g, x + 5, y + 6, size * 0.55, size * 0.36)
+    asset(
+      g,
+      tree ? (m === 2 ? 10 : noise < 0 ? 6 : 7) : [5, 9, 11][m],
+      x,
+      y - (tree ? 15 : 4),
+      size,
+      size * 0.92,
+      noise * 0.22,
+    )
+  } else {
+    const metal = w.t === 'steel'
+    shadow(g, x + 2, y, 46, 37)
+    if (w.h === 1) {
+      asset(g, 3, x, y, 76, 67, noise)
+    } else {
+      asset(
+        g,
+        metal ? 1 : 0,
+        x,
+        y - 4,
+        metal ? 82 : 81,
+        metal ? 76 : 77,
+        metal ? 0 : noise * 0.039,
+      )
+      if (w.h === 2) {
+        asset(g, 3, x + 11, y + 9, 46, 39, noise)
+        glow(g, x + 4, y, 23, '#1e130cb0')
+      }
+    }
+  }
+}
+function bush(g, b, m) {
+  const x = X * b.x,
+    y = Y * b.y,
+    seed = Math.sin(x * 31 + y)
+  shadow(g, x + 3, y, 95, 65)
+  for (const [a, d, w] of [
+    [-32, -17, 91],
+    [31, -14, 92],
+    [-22, 18, 88],
+    [26, 16, 81],
+    [3, -5, 94],
+  ]) {
+    asset(
+      g,
+      [4, 8, 10][m],
+      x + a + seed * 6,
+      y + d - 5 + seed * 3,
+      w,
+      w * 0.87,
+      Math.sin(a + seed * 5) * 0.44,
+    )
+  }
+}
+function ground(g, s, w, h) {
+  const m = s.map
+  const edgeX = w > W ? 104 : 49,
+    edgeY = h > H ? 120 : 59
+  // Extend the illustrated treeline into the letterbox on wide screens.
+  for (const dx of [-1, 0, 1])
+    for (const dy of [-1, 0, 1]) {
+      g.save()
+      g.translate(
+        dx > 0 ? 2 * (w + edgeX) : dx < 0 ? -2 * edgeX : 0,
+        dy > 0 ? 2 * (h + edgeY) : dy < 0 ? -2 * edgeY : 0,
+      )
+      g.scale(dx ? -1 : 1, dy ? -1 : 1)
+      g.drawImage(grounds[m], -edgeX, -edgeY, w + edgeX * 2, h + edgeY * 2)
+      g.restore()
+    }
+  for (const [x, y, dx, dy] of [
+    [0, 0, -1, 0],
+    [0, 0, 0, -1],
+    [w, 0, 1, 0],
+    [0, h, 0, 1],
+  ]) {
+    const tint = g.createLinearGradient(
+      x - dx * 14,
+      y - dy * 14,
+      x + dx * margin,
+      y + dy * margin,
+    )
+    tint.addColorStop(0, '#05101300')
+    tint.addColorStop(0.33, '#0510136b')
+    tint.addColorStop(1, '#051013')
+    g.fillStyle = tint
+    g.fillRect(-margin, -margin, w + margin * 2, h + margin * 2)
+  }
+  lakes(g, s)
+  for (const wall of s.walls) if (wall.t !== 'brick') prop(g, wall, m)
+  for (const b of s.bushes || []) bush(g, b, m)
+}
+function structures(g, s) {
+  for (const w of s.walls) if (w.t === 'brick') prop(g, w, s.map)
+  if (s.base) {
+    shadow(g, W / 2, H - 80, 53, 42)
+    asset(g, 2, W / 2, H - 89, 89, 86)
+    bar(g, W / 2, H - 46, s.base.h / 8, '#5ad8ff', 58)
+  }
+}
+function bar(g, x, y, f, col, width) {
+  g.fillStyle = '#061318dd'
+  g.beginPath()
+  g.roundRect(x - width / 2 - 2, y - 2, width + 4, 8, 3)
+  g.fill()
+  g.fillStyle = col
+  g.fillRect(x - width / 2, y, width * f, 4)
+}
+export function preview(canvas, map, mode) {
+  const n = mode === 2 ? 2 : 1
+  const s = {
+    map,
+    ...(mode === 2
+      ? landscape(map)
+      : { walls: terrain(map, mode), base: mode ? null : { h: 8 } }),
+  }
+  canvas.width = 504
+  canvas.height = 278
+  const ctx = canvas.getContext('2d')
+  ctx.scale(504 / (W * n), 278 / (H * n))
+  ground(ctx, s, W * n, H * n)
+  structures(ctx, s)
+}
+function pickup(g, d, s, br) {
+  const x = d.x * X,
+    y = d.y * Y
+  const i = br ? [12, 13, 14][d.type] : [13, 14, 1][d.type]
+  const col = br
+    ? ['#ffc153', '#3cffe2', '#d8a1ff'][d.type]
+    : ['#3cffe2', '#ffd75f', '#6ccfff'][d.type]
+  const wave = Math.sin(s.time * 0.105 + d.x)
+  g.save()
+  if (d.until) g.globalAlpha = clamp((d.until - s.time) / 30, 0.18, 1)
+  shadow(g, x, y + 8, 31, 19)
+  g.strokeStyle = col
+  g.lineWidth = 1.7
+  g.beginPath()
+  g.ellipse(x, y + 10, 22, 10, 0, 0, tau)
+  g.stroke()
+  glow(g, x, y, 34, col + '80')
+  if (!br && d.type === 2) {
+    const h = y - 5 + wave * 2
+    circle(g, x, h, 17, '#174f84', '#7bebff', 2)
+    g.fillStyle = '#c2faff'
+    g.beginPath()
+    g.moveTo(x, h - 10)
+    g.lineTo(x + 9, h - 6)
+    g.quadraticCurveTo(x + 9, h + 6, x, h + 11)
+    g.quadraticCurveTo(x - 9, h + 6, x - 9, h - 6)
+    g.fill()
+  } else asset(g, i, x, y - 5 + wave * 2, 49, 47)
+  g.restore()
+}
+function tank(g, t, own, s, effects) {
+  const x = t.x * X,
+    y = t.y * Y,
+    enemy = t.bot || (s.mode === 2 && !own)
+  const i = t.bot
+    ? t.role === 'siege'
+      ? 11
+      : 10
+    : s.mode === 2
+      ? t.kind
+      : own
+        ? 0
+        : 1
+  const col = own ? '#ffcf42' : enemy ? '#ff6653' : '#67e8ff'
+  const width = i === 11 ? 91 : 75
+  const fire =
+    t.c ===
+    (s.mode === 2
+      ? Math.round(fleet[i].reload * (t.haste ? 0.71 : 1) * (t.jam ? 1.5 : 1))
+      : t.rapid
+        ? 4
+        : 10 - t.rate)
+  g.save()
+  g.translate(x, y)
+  shadow(g, 2, 4, width * 0.56, width * 0.46)
+  if (t.shield) {
+    const aura = g.createRadialGradient(0, 0, 15, 0, 0, 43)
+    aura.addColorStop(0, '#55faff00')
+    aura.addColorStop(0.8, '#64edff38')
+    aura.addColorStop(1, '#62edff90')
+    circle(g, 0, 0, 43, aura, '#bbf9ffe5', 1.8)
+  }
+  if (own) {
+    g.lineWidth = 3
+    g.strokeStyle = col
+    g.shadowColor = '#251905'
+    g.shadowBlur = 5
+    for (let j = 0; j < 4; j++) {
+      const start = (j * tau) / 4 + 0.4
+      g.beginPath()
+      g.arc(0, 0, 40, start, start + 0.77)
+      g.stroke()
+    }
+    g.shadowBlur = 0
+  }
+  if (t.hidden) g.globalAlpha = 0.75
+  g.save()
+  g.rotate(t.b + Math.PI / 2)
+  g.drawImage(hulls[i], -width / 2, -width / 2, width, width)
+  g.restore()
+  g.save()
+  g.rotate(t.a + Math.PI / 2)
+  const recoil = effects && fire ? 3 : 0
+  g.drawImage(guns[i], -width / 2, -width * 0.58 + recoil, width, width * 1.12)
+  if (t.lock || own) {
+    const col = t.lock ? '#ff522a' : '#fff9d9'
+    const grad = g.createLinearGradient(0, -45, 0, -158)
+    grad.addColorStop(0, col + 'ea')
+    grad.addColorStop(1, col + '00')
+    g.strokeStyle = grad
+    g.lineWidth = t.lock ? 3 : 2
+    g.setLineDash(t.lock ? [] : [5, 7])
+    g.beginPath()
+    g.moveTo(0, -48)
+    g.lineTo(0, -158)
+    g.stroke()
+    g.setLineDash([])
+  }
+  if (effects && fire) {
+    glow(g, 0, -45, 23, '#ffb01ada')
+    glow(g, 0, -45, 9, '#fffccbff')
+  }
+  g.restore()
+  if (t.h <= t.max * 0.25 && effects) {
+    for (let j = 0; j < 3; j++) {
+      const rise = (s.time + j * 9) % 27
+      glow(g, Math.sin(rise / 6) * 8, -16 - rise, 7 + rise * 0.35, '#21202697')
+    }
+  }
+  g.restore()
+  if (own || !t.bot || t.h < t.max)
+    bar(g, x, y + 39, t.h / t.max, col, own ? 51 : 44)
+  if (!own && !t.bot) {
+    g.font = '600 15px "Be Vietnam Pro",sans-serif'
+    g.lineWidth = 4
+    g.strokeStyle = '#061319c9'
+    g.textAlign = 'center'
+    g.fillStyle = 'white'
+    g.strokeText(t.name, x, y - 44, 130)
+    g.fillText(t.name, x, y - 44, 130)
+  }
+  if (own) {
     g.save()
-    g.translate([190, 620, 1090][i], i === 1 ? 452 : 200)
-    g.rotate(i === 1 ? 0.16 : -0.12)
-    for (let k = -90; k < 120; k += 8)
-      for (let y of [0, 30]) rect(g, '#522e2624', k, y, 4, 12)
+    g.translate(x, y - 45)
+    g.shadowBlur = 4
+    g.shadowColor = '#161307'
+    g.fillStyle = col
+    g.beginPath()
+    g.moveTo(-9, -8)
+    g.lineTo(9, -8)
+    g.lineTo(0, 1)
+    g.closePath()
+    g.fill()
     g.restore()
   }
-  const pools = s.walls.filter((w) => w.t === 'water')
-  for (let border of [10, 6, 3, 0]) {
-    for (let w of pools) {
-      g.fillStyle =
-        border === 10
-          ? p[3]
-          : border === 6
-            ? '#604c46'
-            : border === 3
-              ? '#b1f3df'
-              : '#348faf'
+}
+function ordnance(g, s, id, effects) {
+  for (const b of s.shots) {
+    g.save()
+    g.translate(b.x * X, b.y * Y - 3)
+    g.rotate(b.a)
+    const foe = b.bot || (s.mode === 2 && b.owner !== id),
+      col = foe ? '#ff4015' : '#ffb317'
+    const streak = g.createLinearGradient(-29, 0, 0, 0)
+    streak.addColorStop(0, col + '00')
+    streak.addColorStop(1, col)
+    g.fillStyle = streak
+    g.fillRect(-29, -3, 29, 6)
+    if (effects) glow(g, 0, 0, 15, col + 'a8')
+    circle(g, 0, 0, 4.5, '#fff9c9', col, 2)
+    g.restore()
+  }
+  for (const f of s.fx) {
+    const x = f.x * X,
+      y = f.y * Y,
+      r = f.big ? 2.6 : 1
+    g.save()
+    g.globalAlpha = f.life / 10
+    if (effects) {
+      glow(g, x, y, r * 36, '#ff7514fa')
+      circle(g, x, y, (11 - f.life) * r * 2.5, null, '#ffcc77', 1.5)
+      for (let j = 0; j < 10; j++) {
+        const d = (11 - f.life) * r * (1 + (j % 4))
+        const a = j * 13.25
+        circle(
+          g,
+          x + Math.cos(a) * d,
+          y + Math.sin(a) * d,
+          1.6 + (j % 3),
+          j % 2 ? '#ffc05d' : '#663423',
+        )
+      }
+    }
+    glow(g, x, y, r * 18, '#ffcb38ff')
+    circle(g, x, y, r * f.life * 0.56, '#fffae0')
+    g.restore()
+  }
+}
+function zone(g, s) {
+  const a = s.plane
+  if (a) {
+    const x = a.x * X,
+      y = a.y * Y
+    circle(g, x, y, 34 + Math.sin(s.time * 0.2) * 4, '#ffc22a38', '#ffe497', 2)
+    const px = x + (90 - a.eta) * 23
+    shadow(g, px + 45, y + 80, 99, 59)
+    asset(g, 15, px, y - 110, 192, 174)
+    if (a.eta < 90) {
+      const h = y - a.eta * 1.4
+      asset(g, 13, x, h, 55, 55)
+      g.strokeStyle = '#493c28'
+      g.lineWidth = 1.6
       g.beginPath()
-      g.roundRect(
-        w.x * X - border,
-        w.y * Y - border,
-        X + 2 * border,
-        Y + 2 * border,
-        11,
-      )
+      g.moveTo(x - 13, h - 12)
+      g.lineTo(x - 30, h - 43)
+      g.lineTo(x + 30, h - 43)
+      g.lineTo(x + 13, h - 12)
+      g.stroke()
+      g.beginPath()
+      g.arc(x, h - 43, 31, Math.PI, tau)
+      g.fillStyle = '#fff3d4'
+      g.fill()
+      g.beginPath()
+      g.ellipse(x, h - 43, 13, 31, 0, Math.PI, tau)
+      g.fillStyle = '#ec6b26'
       g.fill()
     }
   }
-  for (const w of pools)
-    for (let j = 0; j < 22; j++)
-      rect(
-        g,
-        j % 4 ? '#256e9855' : '#8ce5eeb0',
-        w.x * X + rand() * 46,
-        w.y * Y + rand() * 48 + 4,
-        5 + rand() * 11,
-        3,
-      )
-  const shade = (x, y, w, h, dx, dy) => {
-    const gr = g.createLinearGradient(x, y, x + dx, y + dy)
-    gr.addColorStop(0, '#02123362')
-    gr.addColorStop(1, '#04122f00')
-    rect(g, gr, x, y, w, h)
-  }
-  shade(0, 0, W, 60, 0, 60)
-  shade(0, 0, 55, H, 55, 0)
-  shade(W, 0, -55, H, -55, 0)
-  shade(0, H, W, -45, 0, -45)
-}
-function walls(g, s) {
-  for (const w of s.walls) {
-    if (w.t === 'water') continue
-    const x = w.x * X + 32,
-      y = w.y * Y + 56
-    shadow(g, x, y - 8, 37, 13)
-    if (w.t === 'rock') sprite(g, 4 * s.map + 2, x, y + 3, 75, 73)
-    else {
-      sprite(g, w.t === 'steel' ? 13 : 12, x, y + 6, 77, 81)
-      if (w.h <= 2) {
-        g.strokeStyle = '#301a22'
-        g.lineWidth = 4
-        g.beginPath()
-        g.moveTo(x - 6, y - 56)
-        g.lineTo(x + 9, y - 38)
-        g.lineTo(x - 7, y - 27)
-        g.lineTo(x + 4, y - 12)
-        g.stroke()
-        if (w.h === 1) {
-          g.globalAlpha = 0.75
-          sprite(g, 15, x, y, 54, 60)
-          g.globalAlpha = 1
-        }
-      }
-    }
-  }
-  if (s.base) {
-    sprite(g, 14, W / 2, H - 48, 78, 84)
-    rect(g, '#13182a', W / 2 - 34, H - 46, 68, 10)
-    rect(g, '#61ffcf', W / 2 - 32, H - 44, s.base.h * 8, 6)
-  }
-}
-function tank(g, t, own) {
-  const x = t.x * X,
-    y = t.y * Y,
-    i = t.bot ? (t.role === 'siege' ? 3 : 2) : own || t.kills != null ? 0 : 1
-  const u = armor.width / 2,
-    v = armor.height / 2
   g.save()
-  g.translate(x, y)
-  shadow(g, 0, 12, 34, 22)
-  if (t.shield) {
-    g.strokeStyle = '#97f8ff'
-    g.lineWidth = 3
-    g.fillStyle = '#3acce944'
-    g.beginPath()
-    g.arc(0, 0, 39, 0, pi * 2)
-    g.fill()
-    g.stroke()
-  }
-  if (t.kills != null) {
-    g.filter = 'hue-rotate(' + t.kind * 34 + 'deg)'
-    const size = 0.94 + (t.max - 104) / 400
-    g.scale(size, size)
-  }
-  const art = () =>
-    g.drawImage(
-      armor,
-      (i % 2) * u,
-      Math.floor(i / 2) * v,
-      u,
-      v,
-      -41,
-      -44,
-      82,
-      80,
-    )
-  g.save()
-  g.rotate(t.b + pi / 2)
+  const rx = s.radius * X,
+    ry = s.radius * Y
   g.beginPath()
-  g.rect(-38, -28, 76, 64)
-  g.clip()
-  art()
-  rect(g, ['#f2a300', '#12add2', '#d91639', '#de5d04'][i], -6, -28, 12, 12)
+  g.rect(-200, -200, W * 2 + 400, H * 2 + 400)
+  g.moveTo(W + rx, H)
+  g.ellipse(W, H, rx, ry, 0, 0, tau)
+  g.fillStyle = '#40165b75'
+  g.fill('evenodd')
+  g.shadowColor = '#42d6ff'
+  g.shadowBlur = 14
+  g.lineWidth = 4
+  g.strokeStyle = '#a5f6ff'
+  g.stroke()
   g.restore()
-  g.save()
-  g.rotate(t.a + pi / 2)
-  g.beginPath()
-  g.rect(-7, -47, 14, 33)
-  g.rect(-19, -18, 38, 27)
-  g.clip()
-  art()
-  g.restore()
-  if (t.h <= t.max * 0.25) {
-    for (let j = 0; j < 3; j++) {
-      const rising = (t.c + j * 8) % 24
-      rect(
+}
+function radar(g, s, id, width) {
+  const z = width / 42
+  g.setTransform(z, 0, 0, z, 0, 0)
+  g.drawImage(bg, margin, margin, W * 2, H * 2, 0, 0, 42, 26)
+  g.fillStyle = '#081a26a6'
+  g.fillRect(0, 0, 42, 26)
+  circle(g, 21, 13, s.radius, null, '#96fff9', 0.4)
+  for (const p of s.players)
+    if (p.h)
+      circle(
         g,
-        '#19213799',
-        Math.sin(rising / 6) * 7,
-        -18 - rising,
-        7 + j * 2,
-        8 + j * 2,
+        p.x,
+        p.y,
+        p.id === id ? 1.15 : 0.88,
+        p.id === id ? '#ffe559' : '#ff593f',
+        p.id === id ? 'white' : '#701939',
+        0.28,
       )
-    }
-  }
-  if (t.lock) {
-    g.rotate(t.a)
-    g.fillStyle = '#ff454585'
-    g.fillRect(39, -2, 145, 4)
-    rect(g, '#fffacd', 39, -4, 10, 8)
-  } else if (own) {
-    g.save()
-    g.rotate(t.a)
-    for (let d = 57; d < 146; d += 15) rect(g, '#ffffcdd4', d, -2, 6, 4)
-    g.restore()
-  }
-  g.restore()
-  if (t.kills != null) {
-    g.strokeStyle = paint[t.kind]
-    g.lineWidth = 3
-    g.beginPath()
-    g.ellipse(x, y, 36, 33, 0, 0, pi * 2)
-    g.stroke()
-  }
-  if (own || !t.bot || t.h < t.max) {
-    rect(g, '#10142c', x - 23, y + 35, 46, 8)
-    rect(
-      g,
-      t.bot || (t.kills != null && !own)
-        ? '#ff5252'
-        : own
-          ? '#ffdc35'
-          : '#4fe5ff',
-      x - 21,
-      y + 37,
-      (42 * t.h) / t.max,
-      4,
-    )
-  }
-  if (!own && !t.bot) {
-    g.font = '900 18px sans-serif'
-    g.lineWidth = 5
-    g.strokeStyle = '#0b102d'
-    g.textAlign = 'center'
-    g.fillStyle = t.kills != null ? '#ffb6ad' : '#bff4ff'
-    g.strokeText(t.name, x, y - 43, 126)
-    g.fillText(t.name, x, y - 43, 126)
-  }
-  if (own) {
-    g.fillStyle = '#ffe253'
-    g.strokeStyle = '#29172b'
-    g.lineWidth = 3
-    g.beginPath()
-    g.moveTo(x - 11, y - 58)
-    g.lineTo(x + 11, y - 58)
-    g.lineTo(x, y - 46)
-    g.closePath()
-    g.fill()
-    g.stroke()
-  }
+  if (s.plane) circle(g, s.plane.x, s.plane.y, 1, '#4efbff', '#ffffff', 0.2)
 }
-export function preview(canvas, map, mode) {
-  const W = mode === 2 ? 2688 : 1344,
-    H = mode === 2 ? 1456 : 728
-  canvas.width = 448
-  canvas.height = 244
-  let g = canvas.getContext('2d'),
-    s = {
-      map,
-      walls: mode === 2 ? landscape(map).walls : terrain(map, mode),
-      base: mode ? null : { h: 8 },
-    }
-  let layer = document.createElement('canvas')
-  layer.width = W
-  layer.height = H
-  let ctx = layer.getContext('2d')
-  ground(ctx, s, 0, 0, W, H)
-  walls(ctx, s)
-  g.drawImage(layer, 0, 0, 448, 244)
-}
-let bg = document.createElement('canvas'),
-  key = '',
+const bg = surface(1, 1)
+const margin = 136
+let key,
   ox,
-  oy
-let tracks = [],
-  lastTick = -1
+  oy,
+  width,
+  height,
+  marks = [],
+  last = 0
 const positions = new Map()
-function drawTracks(g, s) {
-  if (s.time < lastTick || s.delay) {
-    tracks = []
+function trail(g, s) {
+  if (s.time < last || s.delay) {
+    marks = []
     positions.clear()
   }
-  lastTick = s.time
-  for (const t of [...s.players, ...s.bots]) {
-    if (!t.h) continue
-    const x = t.x * X,
-      y = t.y * Y,
-      prev = positions.get(t.id)
-    if (prev && Math.hypot(prev.x - x, prev.y - y) < 9) continue
-    positions.set(t.id, { x, y })
-    tracks.push({ x, y, a: t.b, at: s.time })
+  last = s.time
+  for (const p of [...s.players, ...s.bots]) {
+    if (!p.h) continue
+    const x = p.x * X,
+      y = p.y * Y,
+      prev = positions.get(p.id)
+    if (prev && Math.hypot(prev.x - x, prev.y - y) < 8) continue
+    positions.set(p.id, { x, y })
+    marks.push({ x, y, a: p.b, at: s.time })
   }
-  tracks = tracks.filter((p) => s.time - p.at < 72)
-  for (const p of tracks) {
+  marks = marks.filter((p) => s.time - p.at < 60)
+  for (const p of marks) {
     g.save()
     g.translate(p.x, p.y)
     g.rotate(p.a)
-    g.globalAlpha = 0.27 * (1 - (s.time - p.at) / 72)
-    for (const y of [-27, 15]) rect(g, '#26193a', -21, y, 5, 12)
+    g.globalAlpha = 0.28 * (1 - (s.time - p.at) / 60)
+    g.fillStyle = '#352210'
+    g.fillRect(-19, -21, 4, 10)
+    g.fillRect(-19, 11, 4, 10)
     g.restore()
   }
 }
 export function draw(c, s, id, effects) {
   const br = s.mode === 2,
-    scale = br
-      ? Math.max(c.clientWidth / 1640, c.clientHeight / 1140)
-      : Math.min(c.clientWidth / (W + 52), c.clientHeight / (H + 46))
+    w = br ? W * 2 : W,
+    h = br ? H * 2 : H
+  const viewW = c.clientWidth,
+    viewH = c.clientHeight
+  const portrait = viewH > viewW * 1.05
+  const scale = br
+    ? Math.max(viewW / 1340, viewH / 1000)
+    : portrait
+      ? Math.min(viewW / 730, viewH / (H + 116))
+      : Math.min(viewW / (W + 100), viewH / (H + 116))
   if (!scale) return
-  let width = Math.ceil(c.clientWidth / scale),
-    height = Math.ceil(c.clientHeight / scale)
-  ox = Math.floor((width - W) / 2)
-  oy = Math.floor((height - H) / 2)
-  const me = s.players.find((p) => p.id === id)
-  if (br) {
-    const focus = me.h ? me : s.players.find((p) => p.h) || me
-    ox = Math.round(
-      Math.min(20, Math.max(width - W * 2 - 20, width / 2 - focus.x * X)),
-    )
-    oy = Math.round(
-      Math.min(20, Math.max(height - H * 2 - 20, height / 2 - focus.y * Y)),
-    )
+  width = viewW / scale
+  height = viewH / scale
+  const ratio = Math.min(
+    2,
+    window.devicePixelRatio || 1,
+    2200 / viewW,
+    1500 / viewH,
+  )
+  const cw = Math.ceil(viewW * ratio),
+    ch = Math.ceil(viewH * ratio)
+  if (c.width !== cw || c.height !== ch) {
+    c.width = cw
+    c.height = ch
   }
-  const k = [s.map, width, height, br].join()
+  ox = (width - w) / 2
+  oy = (height - h) / 2
+  const me = s.players.find((p) => p.id === id)
+  if (br || portrait) {
+    const focus = me.h ? me : s.players.find((p) => p.h) || me
+    ox = clamp(width / 2 - focus.x * X, width - w - 72, 72)
+    if (br) oy = clamp(height / 2 - focus.y * Y, height - h - 65, 65)
+  }
+  const k = [s.map, s.mode].join()
   if (k !== key) {
-    c.width = bg.width = width
-    c.height = bg.height = height
     key = k
+    marks = []
+    positions.clear()
+    bg.width = w + margin * 2
+    bg.height = h + margin * 2
     const ctx = bg.getContext('2d')
-    if (br) {
-      bg.width = W * 2 + 40
-      bg.height = H * 2 + 40
-      ctx.translate(20, 20)
-      ground(ctx, s, 20, 20, W * 2, H * 2)
-      for (const b of s.bushes)
-        for (let j = 0; j < 7; j++)
-          sprite(
-            ctx,
-            4 * s.map + 3,
-            b.x * X + Math.cos(j) * 49,
-            b.y * Y + Math.sin(j) * 34 + 39,
-            92,
-            84,
-          )
-    } else {
-      ctx.translate(ox, oy)
-      ground(ctx, s, ox, oy)
-    }
+    ctx.translate(margin, margin)
+    ground(ctx, s, w, h)
   }
   const g = c.getContext('2d')
   const shake =
     effects && s.fx.some((f) => f.big && f.life >= 7)
-      ? Math.random() * 8 - 4
+      ? Math.random() * 6 - 3
       : 0
-  g.setTransform(1, 0, 0, 1, ox + Math.round(shake), oy)
-  g.drawImage(bg, br ? -20 : -ox, br ? -20 : -oy)
-  if (effects)
-    for (let w of s.walls)
-      if (w.t === 'water')
-        rect(
-          g,
-          '#c9fff5',
-          w.x * X + 8 + Math.sin(s.time / 12) * 5,
-          w.y * Y + 32,
-          23,
-          3,
-        )
-  if (effects) drawTracks(g, s)
-  walls(g, s)
-  for (let d of s.drops) {
-    const x = d.x * X,
-      y = d.y * Y + Math.sin(s.time / 6) * 3
-    if (br) {
-      const col = ['#f3486a', '#27d9ed', '#b277ff'][d.type]
-      shadow(g, x, y + 16, 24, 9)
-      rect(g, '#101329', x - 24, y - 24, 48, 48)
-      rect(g, col, x - 20, y - 20, 40, 40)
-      if (!d.type) {
-        rect(g, '#ffdf61', x - 4, y - 20, 8, 40)
-        rect(g, '#ffdf61', x - 20, y - 10, 40, 7)
-      }
-      g.font = '900 29px monospace'
-      g.textAlign = 'center'
+  g.setTransform(c.width / width, 0, 0, c.height / height, 0, 0)
+  g.clearRect(0, 0, width, height)
+  g.translate(ox + shake, oy)
+  g.drawImage(bg, -margin, -margin)
+  if (effects) trail(g, s)
+  structures(g, s)
+  for (const d of s.drops) pickup(g, d, s, br)
+  for (const t of [...s.bots, ...s.players])
+    if (t.h) tank(g, t, t.id === id, s, effects)
+  ordnance(g, s, id, effects)
+  if (!br && portrait) {
+    // Off-screen allies, enemies and the base remain locatable in portrait.
+    for (const p of [...s.bots, ...s.players, ...(s.base ? [s.base] : [])]) {
+      if (!p.h || p.id === id) continue
+      const x = ox + p.x * X
+      if (x >= 0 && x <= width) continue
+      const edge = (x < 0 ? 18 : width - 18) - ox,
+        y = p.y * Y
+      g.save()
+      g.translate(edge, y)
+      if (x < 0) g.scale(-1, 1)
+      g.beginPath()
+      g.moveTo(9, 0)
+      g.lineTo(-8, -10)
+      g.lineTo(-8, 10)
+      g.closePath()
+      g.strokeStyle = '#0a141ac7'
       g.lineWidth = 4
-      g.strokeStyle = '#191328'
-      g.fillStyle = 'white'
-      const text = ['?', '+', 'A'][d.type]
-      g.strokeText(text, x, y + 11)
-      g.fillText(text, x, y + 11)
-      continue
-    }
-    rect(g, '#081129', x - 20, y - 20, 40, 40)
-    rect(g, ['#239358', '#e68b12', '#158ed3'][d.type], x - 17, y - 17, 34, 34)
-    g.font = 'bold 26px monospace'
-    g.fillStyle = 'white'
-    g.textAlign = 'center'
-    g.fillText(['+', '»', '◆'][d.type], x, y + 9)
-  }
-  for (let t of [...s.bots, ...s.players]) if (t.h) tank(g, t, t.id === id)
-  for (let b of s.shots) {
-    g.save()
-    g.translate(b.x * X, b.y * Y - 4)
-    g.rotate(b.a)
-    const col = b.bot || (br && b.owner !== id) ? '#ff373e' : '#ffb714'
-    if (effects) {
-      g.shadowColor = col
-      g.shadowBlur = 10
-    }
-    rect(g, col, -16, -6, 23, 12)
-    rect(g, b.bot ? '#ffaba4' : '#ffffcf', -8, -4, 13, 8)
-    g.restore()
-  }
-  for (let f of s.fx) {
-    let x = f.x * X,
-      y = f.y * Y
-    if (f.big) sprite(g, 15, x, y + 34, 75, 78)
-    for (let j = 0; j < (effects ? 18 : 4); j++) {
-      const d = (11 - f.life) * (f.big ? 5 : 2) * (0.5 + (j % 4) / 4)
-      rect(
-        g,
-        ['#ff5e15', '#fff8b0', '#ffcf28', '#853825'][j % 4],
-        x + Math.cos(j * 7) * d - 5,
-        y + Math.sin(j * 7) * d - 6,
-        f.life + 3,
-        f.life + 3,
-      )
+      g.stroke()
+      g.fillStyle = p.bot ? '#ff6447' : '#6af8ff'
+      g.fill()
+      g.restore()
     }
   }
   if (br) {
-    g.beginPath()
-    g.rect(0, 0, W * 2, H * 2)
-    g.moveTo(W + s.radius * X, H)
-    g.ellipse(W, H, s.radius * X, s.radius * Y, 0, 0, pi * 2)
-    g.fillStyle = '#9523cf64'
-    g.fill('evenodd')
-    g.strokeStyle = '#80fff9'
-    g.lineWidth = 5
-    g.stroke()
-    const a = s.plane
-    if (a) {
-      const x = a.x * X,
-        y = a.y * Y
-      g.strokeStyle = '#ffe067'
-      g.beginPath()
-      g.arc(x, y, 40, 0, pi * 2)
-      g.stroke()
-      g.save()
-      g.translate(x + (90 - a.eta) * 14, y - 110)
-      g.fillStyle = '#202e47'
-      g.strokeStyle = 'white'
-      g.lineWidth = 3
-      const shape = new Path2D(
-        'M-52 -7L-48 -25H-37L-32 -9H-10L-29 -56H-14L15 -10H42L58 0L42 10H15L-14 56H-29L-10 9H-32L-37 25H-48Z',
-      )
-      g.fill(shape)
-      g.stroke(shape)
-      g.restore()
-      if (a.eta < 90) {
-        rect(g, '#29d7ff', x - 18, y - a.eta - 18, 36, 36)
-        g.fillStyle = 'white'
-        g.beginPath()
-        g.arc(x, y - a.eta - 30, 32, pi, 2 * pi)
-        g.fill()
-      }
-    }
-    g.save()
-    g.resetTransform()
-    const z = Math.min(width / 178, height / 110, 5),
-      left = width - z * 42 - 14
-    g.translate(left, 14)
-    g.scale(z, z)
-    rect(g, '#060e25ce', 0, 0, 42, 26)
-    g.beginPath()
-    g.rect(0, 0, 42, 26)
-    g.clip()
-    for (const w of s.walls)
-      rect(g, w.t === 'water' ? '#3977aa' : '#597187', w.x, w.y, 1, 1)
-    for (const b of s.bushes) rect(g, '#348058', b.x, b.y, 1.5, 1.5)
-    g.strokeStyle = '#60faff'
-    g.lineWidth = 0.6
-    g.beginPath()
-    g.arc(21, 13, s.radius, 0, pi * 2)
-    g.stroke()
-    for (const p of s.players)
-      if (p.h)
-        rect(g, p.id === id ? '#ffef41' : '#ff4343', p.x - 0.5, p.y - 0.5, 2, 2)
-    if (a) rect(g, '#40ebff', a.x, a.y, 2, 2)
-    g.restore()
+    zone(g, s)
+    const mini = document.getElementById('radar')
+    radar(mini.getContext('2d'), s, id, mini.width)
   }
 }
 export function direction(c, p, e) {
   const r = c.getBoundingClientRect()
   return Math.atan2(
-    (((e.clientY - r.top) * c.height) / r.height - oy) / Y - p.y,
-    (((e.clientX - r.left) * c.width) / r.width - ox) / X - p.x,
+    (((e.clientY - r.top) * height) / r.height - oy) / Y - p.y,
+    (((e.clientX - r.left) * width) / r.width - ox) / X - p.x,
   )
 }

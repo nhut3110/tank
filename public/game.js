@@ -1,4 +1,4 @@
-import { fleet, colors, cards } from './royale.mjs'
+import { fleet, cards } from './royale.mjs'
 import { join, tick } from './core.mjs'
 import { ready, draw, preview, direction } from './render.mjs'
 import icon from './icons.mjs'
@@ -72,7 +72,7 @@ function save() {
   } catch {}
   $('nick').textContent = cfg.name
   $('audio').innerHTML = icon(cfg.mute || !cfg.volume ? 'volume-x' : 'volume-3')
-  $('pad').style.display = cfg.pads ? 'block' : 'none'
+  $('pad').hidden = !cfg.pads
   $('sparks').hidden = !cfg.fx || !$('battle').hidden
 }
 function audio() {
@@ -107,6 +107,7 @@ function hide() {
 function modal(page, title, body, close = hide, wide = false) {
   clearInterval(countdown)
   view = page
+  panel.dataset.page = page
   panel.className = wide ? 'wide' : ''
   panel.innerHTML =
     '<div class="line"><h2>' +
@@ -211,9 +212,10 @@ bind(
       `
  <p><strong>Máy tính</strong> · Lái xe bằng WASD, xoay pháo bằng phím mũi tên hoặc chuột. Giữ hai phím để ngắm chéo. Nhấn Esc để mở menu.</p>
  <p><strong>Điện thoại</strong> · Xoay ngang để nhìn rõ hơn. Cần trái di chuyển, cần phải ngắm. Xe tự bắn cả khi thả tay.</p>
- <p><strong>Phòng thủ</strong> · Giữ căn cứ xanh trong 5 đợt. Xe cam chuyên công thành. Tia đỏ báo địch sắp bắn. Đạn xuyên mặt nước nhưng bị đá và thép chặn.</p>
+ <p><strong>Phòng thủ</strong> · Giữ căn cứ xanh trong 5 đợt. Xe đỏ có sừng chuyên công thành. Tia đỏ báo địch sắp bắn. Đạn xuyên mặt nước nhưng bị đá và thép chặn.</p>
  <p><strong>Sinh tồn</strong> · Không có căn cứ. Trụ càng lâu càng tốt. Chơi đơn được chọn nâng cấp sau mỗi đợt.</p>
- <p><strong>Tiếp tế</strong> · Nhặt dấu + để hồi giáp, » để bắn nhanh và ◆ để nhận khiên. Đồng đội hồi sinh ở đợt tiếp theo.</p>
+ <p><strong>Tiếp tế</strong> · Kiện xanh lá hồi giáp, thẻ sét giúp bắn nhanh, quả cầu xanh dương tạo khiên. Đồng đội hồi sinh ở đợt tiếp theo.</p>
+ <p><strong>Battle Royale</strong> · Bấm Q để dùng kỹ năng. Bụi rậm che xe với đối thủ cách hơn 3 ô. Rương đỏ có thể gây bất lợi. Kiện thả dù hồi giáp và tạo khiên. Nhấn 1–3 để chọn thẻ tím.</p>
  <p><strong>Chơi cùng bạn</strong> · Tạo phòng rồi chia sẻ mã, link hoặc QR. Chủ phòng bắt đầu và tạm dừng trận.</p>
  ` + act('got', 'Đã hiểu', 'check', true),
     ) || bind('got', hide),
@@ -283,7 +285,7 @@ function config(online) {
       cfg.mode === 2
     if (cfg.mode === 2)
       mission.textContent =
-        '2–10 người · Đấu tự do trên bản đồ 42 × 26. Bo thu 4 đợt trong 2 phút. Chọn xe ở phòng chờ. Người còn sống cuối cùng thắng.'
+        '2–10 người · Chọn xe ở phòng chờ, né vòng bo và là người cuối cùng sống sót.'
     if (needsPreview)
       ready.then(() => {
         if (view === 'config')
@@ -458,6 +460,12 @@ function shareLink() {
     }
   })
 }
+const spritePosition = (i) =>
+  ((i % 4) * 100) / 3 + '% ' + Math.floor(i / 4) * 50 + '%'
+const unitArt = (i) =>
+  '<span aria-hidden="true" class="unitArt" style="background-position:' +
+  spritePosition(i) +
+  '"></span>'
 function garage() {
   const me = s.players.find((p) => p.id === id)
   let kind = me.kind ?? 0
@@ -470,9 +478,8 @@ function garage() {
           (u, i) =>
             '<button class="option" id="unit' +
             i +
-            '"><span style="filter:hue-rotate(' +
-            i * 34 +
-            'deg)"></span>' +
+            '">' +
+            unitArt(i) +
             u.name +
             '</button>',
         )
@@ -487,7 +494,9 @@ function garage() {
     const u = fleet[i]
     fleet.forEach((_, j) => $('unit' + j).classList.toggle('active', i === j))
     $('spec').innerHTML =
-      '<strong>' +
+      '<div class="heroUnit">' +
+      unitArt(i) +
+      '</div><div><strong>' +
       u.name +
       ' · ' +
       u.skill +
@@ -506,7 +515,7 @@ function garage() {
             '</div>',
         )
         .join('') +
-      '</div>'
+      '</div></div>'
   }
   fleet.forEach((_, i) => bind('unit' + i, () => select(i)))
   select(kind)
@@ -527,39 +536,50 @@ function lobby() {
   modal(
     'lobby',
     'Phòng chờ · ' + s.players.length + '/' + cap,
-    '<div class="lobby"><div><strong>' +
+    '<div class="lobby"><div><div class="location terrain' +
+      s.map +
+      '"><strong>' +
       names[s.map] +
-      '</strong><p>' +
+      '</strong><span>' +
       modes[s.mode] +
       ' · ' +
-      (s.mode === 2 ? '2–10 người' : levels[s.level]) +
-      '</p>' +
-      Array.from({ length: cap }, (_, i) => {
-        const p = s.players.find((p) => p.id === i)
-        return p
-          ? '<div class="slot"><img src="/pilot.svg" alt="">' +
-              safe(p.name) +
-              (br ? '<small>' + fleet[p.kind].name + '</small>' : '') +
-              (p.id === id ? ' (bạn)' : '') +
-              (p.id === s.host ? '<small>Chủ phòng</small>' : '') +
-              '</div>'
-          : br
-            ? ''
-            : '<div class="slot empty">' +
-              icon('user-plus') +
-              'Chờ người chơi</div>'
-      }).join('') +
-      '</div>' +
+      (br ? '2–10 người' : levels[s.level]) +
+      '</span></div>' +
+      '<div class="roster">' +
+      s.players
+        .map(
+          (p) =>
+            '<div class="slot">' +
+            unitArt(br ? p.kind : p.id === id ? 0 : 1) +
+            '<span>' +
+            safe(p.name) +
+            (p.id === id ? ' (bạn)' : '') +
+            '</span>' +
+            (p.id === s.host
+              ? '<i title="Chủ phòng">' + icon('crown') + '</i>'
+              : '') +
+            (br ? '<small>' + fleet[p.kind].name + '</small>' : '') +
+            '</div>',
+        )
+        .join('') +
+      (s.players.length < cap
+        ? '<div class="slot empty">' +
+          icon('user-plus') +
+          'Mời thêm bạn bằng mã hoặc QR</div>'
+        : '') +
+      '</div></div>' +
       shareBox() +
       '</div>' +
       (br
-        ? act('garage', 'Đổi xe · ' + fleet[me.kind].name, 'target', false) +
-          '<p>Q hoặc nút kỹ năng. Bụi che xe ngoài 3 ô, đạn vẫn có thể lộ hướng. Quà đỏ may rủi, kiện xanh hồi giáp và tạo khiên. Chọn thẻ tím bằng phím 1–3.</p>'
+        ? '<p class="hint">Ẩn trong bụi rậm để phục kích. Dùng kỹ năng bằng phím Q hoặc nút trên màn hình.</p>'
         : '') +
+      '<div class="lobbyActions">' +
+      act('leave', 'Rời phòng', 'arrow-left') +
+      (br ? act('garage', 'Đổi xe', 'warehouse') : '') +
       (host
         ? act('start', 'Bắt đầu trận', 'play', true)
-        : '<p class="center">Đợi chủ phòng bắt đầu…</p>') +
-      act('leave', 'Rời phòng', 'arrow-left'),
+        : '<div class="waiting">Đợi chủ phòng bắt đầu…</div>') +
+      '</div>',
     () => home(),
     true,
   )
@@ -581,6 +601,9 @@ function play() {
   $('home').hidden = $('scene').hidden = $('sparks').hidden = true
   $('battle').hidden = false
   $('share').hidden = !!local || s.mode === 2
+  $('hudTank').style.backgroundPosition = spritePosition(
+    s.mode === 2 ? s.players.find((p) => p.id === id).kind : 0,
+  )
   ready.then(() => {
     if (s) render()
   })
@@ -741,6 +764,10 @@ function render() {
   if (!s || $('battle').hidden) return
   if (loaded) draw(c, s, id, cfg.fx)
   const me = s.players.find((p) => p.id === id)
+  $('hud').style.setProperty(
+    '--health',
+    ((me?.h || 0) * 100) / (me?.max || 1) + '%',
+  )
   $('hp').textContent = (me?.h || 0) + '/' + me?.max
   $('stage').textContent = 'Đợt ' + s.wave + (s.mode ? '' : ' / 5')
   $('kills').textContent = s.kills
@@ -753,15 +780,15 @@ function render() {
   $('baseHP').textContent = s.base?.h + '/8'
   $('boost').hidden = !me?.h || (!me?.rapid && !me?.shield)
   $('boost').textContent = me?.rapid
-    ? '» ' + Math.ceil(me.rapid / 30) + 's'
-    : '◆ ' + Math.ceil((me?.shield || 0) / 30) + 's'
+    ? 'Liên thanh ' + Math.ceil(me.rapid / 30) + 's'
+    : 'Khiên ' + Math.ceil((me?.shield || 0) / 30) + 's'
   $('br').hidden = s.mode !== 2
   if (s.mode === 2) {
     const u = fleet[me.kind],
       outside = Math.hypot(me.x - 21, me.y - 13) > s.radius
     $('stage').textContent =
       s.alive +
-      ' sống · ' +
+      ' còn lại · ' +
       (s.time >= 3600
         ? 'Bo cuối'
         : (s.time % 900 < 300 ? 'Bo sau ' : 'Bo thu ') +
@@ -778,7 +805,8 @@ function render() {
     $('boost').hidden = true
     $('skill').disabled = !!(me.cd || !me.h || s.delay)
     $('skill').textContent =
-      (me.cd ? Math.ceil(me.cd / 30) + 's' : 'Q') + ' · ' + u.skill
+      (me.cd ? Math.ceil(me.cd / 30) + 's · ' : cfg.pads ? '' : 'Q · ') +
+      u.skill
     $('skill').title = u.desc
     $('effects').textContent = Object.entries({
       hidden: 'Ẩn',
@@ -838,7 +866,9 @@ function input() {
 bind('skill', () => send({ cmd: 'skill' }))
 cards.forEach((v, i) => {
   const button = document.createElement('button')
-  button.textContent = i + 1 + ' · ' + v
+  const [gain, cost] = v.split(' + ')
+  button.innerHTML =
+    '<b>' + (i + 1) + '</b><span>' + gain + '<small>' + cost + '</small></span>'
   button.onclick = () => send({ cmd: 'card', i })
   $('cards').append(button)
 })

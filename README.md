@@ -2,7 +2,7 @@
 
 [Play online](https://tank.mndp.cloud) · [Vercel mirror](https://tank-brown-seven.vercel.app)
 
-Vietnamese arcade tank defense for desktop and mobile. Choose **Chơi đơn** to play offline or **Tạo phòng** to host. Share the six-character room code, link or QR with up to three other players. Open once online to cache the assets for offline reloads over HTTPS or localhost.
+Vietnamese arcade tank defense for desktop and mobile. Choose **Chơi đơn** to play offline or **Tạo phòng** to host. Share the six-character room code, link or QR with up to three teammates or nine Battle Royale opponents. Open once online to cache the assets for offline reloads over HTTPS or localhost.
 
 Drive with WASD, aim with arrows or a mouse. On touchscreens use the left and right sticks. Fire is automatic. Esc opens the pause menu. The host controls multiplayer pause, start and rematch. The next connected player inherits host controls.
 
@@ -22,7 +22,7 @@ The browser persists preferences and nickname locally and caches static assets o
 
 ## Art
 
-Original arcade illustrations and sprite atlases generated for Tank Front. Be Vietnam Pro, Pixelarticons and qrcode-generator are bundled locally. See public/licenses.txt.
+Original arcade illustrations and sprite atlases generated for Tank Front. Be Vietnam Pro, Barlow Condensed, Lucide and qrcode-generator are bundled locally. See public/licenses.txt.
 
 ## Battle Royale
 
