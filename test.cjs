@@ -1,0 +1,23 @@
+const {chromium}=require('playwright-core')
+;(async()=>{
+const b=await chromium.launch({channel:'chrome'})
+try{
+const p=await b.newPage({viewport:{width:1100,height:720}})
+p.on('pageerror',console.log)
+await p.goto(process.env.URL||'http://localhost:4174')
+await p.waitForTimeout(400)
+await p.screenshot({path:'/tmp/tank.png'})
+await p.keyboard.down('KeyW');await p.keyboard.down('ArrowRight');await p.keyboard.down('Space');await p.waitForTimeout(400);await p.keyboard.up('Space')
+await p.keyboard.up('KeyW');await p.keyboard.up('ArrowRight')
+await p.selectOption('#maps',{index:1});await p.waitForTimeout(150)
+p.on("dialog",d=>d.accept())
+await p.click('#invite',{timeout:1500})
+let m=await b.newPage({hasTouch:true,isMobile:true,viewport:{width:844,height:390}})
+m.on('pageerror',console.log)
+await m.goto(p.url());await m.waitForTimeout(500)
+console.log(await m.locator('#count').innerText(),await p.locator('#count').innerText())
+await m.waitForFunction(()=>document.querySelector('#count').innerText==='2/4',null,{timeout:3000})
+await m.touchscreen.tap(110,300)
+await m.screenshot({path:'/tmp/mob.png'})
+}finally{await b.close()}
+})()

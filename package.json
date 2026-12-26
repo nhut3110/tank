@@ -1,0 +1,20 @@
+{
+  "name": "tank-front",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "node test.cjs",
+    "start": "node server.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "ws": "https://registry.npmjs.org/ws/-/ws-8.23.4.tgz"
+  },
+  "devDependencies": {
+    "playwright-core": "https://registry.npmjs.org/playwright-core/-/playwright-core-1.66.1.tgz"
+  }
+}
