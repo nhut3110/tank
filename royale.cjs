@@ -127,6 +127,34 @@ const { chromium } = require('playwright-core'),
     await until(() => pilot(m, 0).x > x0 + 0.25 && pilot(m, 0).flash > 0)
     await p.keyboard.up('KeyD')
     await p.keyboard.up('Space')
+    await p.keyboard.down('ArrowRight')
+    await p.keyboard.down('ArrowUp')
+    const diagonal = Math.atan2(-64, 56)
+    await until(() => Math.abs(pilot(m, 0).a - diagonal) < 0.006)
+    await p.keyboard.up('ArrowUp')
+    await p.keyboard.up('ArrowRight')
+    await p.waitForTimeout(160)
+    assert.ok(Math.abs(pilot(m, 0).a - diagonal) < 0.006)
+    await p.keyboard.down('Shift')
+    await p.keyboard.down('ArrowRight')
+    await until(() => pilot(m, 0).a > diagonal + 0.08)
+    await p.keyboard.up('ArrowRight')
+    await p.keyboard.up('Shift')
+    assert.ok(pilot(m, 0).a < -0.01)
+    const field = await p.locator('#field').boundingBox()
+    await p.mouse.move(
+      field.x + field.width * 0.72,
+      field.y + field.height * 0.46,
+    )
+    await p.waitForTimeout(400)
+    const before = pilot(m, 0).a
+    assert.ok(before < -0.1 && before > -0.95)
+    await p.keyboard.down('KeyS')
+    await until(() => pilot(m, 0).a < before - 0.07)
+    await p.keyboard.up('KeyS')
+    console.log(
+      'Diagonal, keyboard trim and stationary mouse tracking verified by peer',
+    )
     await p.keyboard.press('q')
     await until(() => pilot(m, 0).cd > 0)
     const touch = await m.context().newCDPSession(m)
@@ -161,6 +189,28 @@ const { chromium } = require('playwright-core'),
     await m.waitForTimeout(230)
     assert.equal(pilot(p, 1).x, stopped)
     assert.ok(await m.isVisible('#qr'))
+    const pointer = sticks[1]
+    pointer.y += 27
+    const finger = (type) =>
+      touch.send('Input.dispatchTouchEvent', { type, touchPoints: [pointer] })
+    await finger('touchStart')
+    pointer.x += 24
+    pointer.y -= 24
+    await finger('touchMove')
+    await until(() => Math.abs(pilot(p, 1).a - diagonal) < 0.006)
+    await shot(m, 'aiming')
+    pointer.x -= 26
+    pointer.y += 26
+    await finger('touchMove')
+    await touch.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd',
+      touchPoints: [],
+    })
+    await m.waitForTimeout(600)
+    assert.ok(Math.abs(pilot(p, 1).a - diagonal) < 0.006)
+    await m.touchscreen.tap(233, 152)
+    await until(() => pilot(p, 1).a < -2 && pilot(p, 1).flash > 0)
+    console.log('Stick precision, centre hold and tap-to-aim verified by peer')
     console.log(
       'Live QR, desktop input, skill and multi-touch practice verified by peer',
     )

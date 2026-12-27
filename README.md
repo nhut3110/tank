@@ -8,6 +8,8 @@ Drive with WASD, aim with arrows or a mouse. On touchscreens, rotate to landscap
 
 ## Practice and controls
 
+The turret follows the mouse while driving. Arrow keys aim in eight directions. Hold Shift and tap or hold Left or Right to fine-tune the angle. On mobile, aim with the right stick or tap and drag on the field. Releasing the stick preserves the heading. Settings include **Độ nhạy ngắm** (50–160%) and **Đường ngắm**. The barrel responds locally, while hits and damage stay server-authoritative online.
+
 Creating or joining a room puts you straight on the practice field. The room code copies the link and the corner QR opens a larger version. Tap the player count to see target scores. Hold Space, an arrow key, the mouse button or the right stick to shoot. Battle Royale kits have a four-second practice cooldown. No score, control input or cooldown carries into a match.
 
 Settings persist locally. Camera zoom ranges from 75% to 160% and joystick size from 70% to 145%, capped for small screens. Rotating to portrait pauses solo games and releases controls in online rooms. Audio starts after an interaction. Music and effects have separate volume sliders.

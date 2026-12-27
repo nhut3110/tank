@@ -1,8 +1,9 @@
-const VERSION = 'tank-front-07-0'
+const VERSION = 'tank-front-07-1'
 const files = [
   '/',
   '/game.js',
   '/audio.mjs',
+  '/aim.mjs',
   ...[
     'hangar',
     'pine',

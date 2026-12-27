@@ -1037,8 +1037,29 @@ aside b {
   right: var(--safe-r);
 }
 #aim b {
-  background: #ffc23994;
+  background: #f8b127ab;
   border-color: #ffe298;
+  display: grid;
+  place-items: center;
+}
+#aim b svg {
+  width: 63%;
+  height: 63%;
+  color: #fff8dc;
+  filter: drop-shadow(0 1px 2px #2c1e0eb0);
+}
+#aim.engaged {
+  border-color: #ffe397ba;
+}
+#aim.engaged::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 4px solid transparent;
+  border-right-color: #ffce49;
+  transform: rotate(var(--heading));
+  pointer-events: none;
 }
 #battle:has(#pad:not([hidden])) #skill {
   right: calc(var(--safe-r) + var(--pad-size) + 14px);
@@ -2083,8 +2104,15 @@ body.lowfx .sceneGrid {
     width: 31px;
   }
   #panel[data-page='options'] .settingsGrid {
-    gap: 4px 22px;
+    gap: 2px 22px;
     margin-top: 8px;
+  }
+  #panel[data-page='options'] .settingsGrid input[type='range'] {
+    height: 22px;
+    margin-block: 0;
+  }
+  #panel[data-page='options'] .settingsGrid .line {
+    padding-block: 2px;
   }
   #panel[data-page='options'] > .line + label {
     display: none;

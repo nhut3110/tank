@@ -1,3 +1,4 @@
+import { TurretAim } from './aim.mjs'
 import { soundSystem } from './audio.mjs'
 import { fleet, cards } from './royale.mjs'
 import { join, tick } from './core.mjs'
@@ -30,6 +31,8 @@ const cfg = {
   sfx: 85,
   zoom: 100,
   stick: 100,
+  sensitivity: 100,
+  guide: true,
   mute: false,
   fx: true,
   pads: matchMedia('(pointer:coarse)').matches,
@@ -48,6 +51,7 @@ if (!Number.isInteger(cfg.hp) || cfg.hp < 3 || cfg.hp > 15) cfg.hp = 5
 for (const [key, lo, hi] of [
   ['zoom', 75, 160],
   ['stick', 70, 145],
+  ['sensitivity', 50, 160],
   ['volume', 0, 100],
   ['music', 0, 100],
   ['sfx', 0, 100],
@@ -57,6 +61,7 @@ for (const [key, lo, hi] of [
     Math.max(lo, Number.isFinite(cfg[key]) ? cfg[key] : 100),
   )
 const sound = soundSystem(cfg)
+const aim = new TurretAim()
 let s,
   id,
   local,
@@ -64,7 +69,6 @@ let s,
   code = '',
   view = '',
   prev = '',
-  a = null,
   x = 0,
   y = 0,
   firing = false,
@@ -125,6 +129,7 @@ function save() {
   document.body.classList.toggle('lowfx', lowEnd || !cfg.fx)
 }
 function applyControls() {
+  aim.guide = cfg.guide
   $('pad').hidden = !cfg.pads
   $('battle').style.setProperty('--stick', cfg.stick / 100)
   sound.configure()
@@ -272,6 +277,7 @@ function settings(back = hide) {
   const sliders = [
     ['zoom', 'focus', 'Thu phóng', 75, 160, 5],
     ['stick', 'joystick', 'Cỡ cần lái', 70, 145, 5],
+    ['sensitivity', 'crosshair', 'Độ nhạy ngắm', 50, 160, 5],
     ['hp', 'heart', 'Máu khởi điểm', 3, 15, 1],
     ['volume', 'volume-3', 'Âm lượng', 0, 100, 1],
     ['music', 'music', 'Nhạc nền', 0, 100, 1],
@@ -311,6 +317,9 @@ function settings(back = hide) {
             '"></div>',
         )
         .join('') +
+      '<div class="line"><label for="guideLine">' +
+      icon('target') +
+      'Đường ngắm</label><input id="guideLine" type="checkbox"></div>' +
       '<div class="line"><label for="fx">' +
       icon('zap') +
       'Rung & hiệu ứng</label><input id="fx" type="checkbox"></div><div class="line"><label for="pads">' +
@@ -328,14 +337,15 @@ function settings(back = hide) {
       if (['music', 'volume', 'sfx'].includes(key)) cfg.mute = false
       $(key + 'Out').value = el.value + (key === 'hp' ? '' : '%')
       applyControls()
-      if (key === 'zoom' && s && loaded) draw(c, s, id, cfg.fx, cfg.zoom)
+      if (key === 'zoom' && s && loaded) draw(c, s, id, cfg.fx, cfg.zoom, aim)
     }
     if (key === 'sfx') el.onchange = () => sound.play('cannon', 0.6)
   }
-  for (const k of ['fx', 'pads']) {
-    $(k).checked = cfg[k]
-    $(k).onchange = () => {
-      cfg[k] = $(k).checked
+  for (const k of ['guide', 'fx', 'pads']) {
+    const toggle = $(k === 'guide' ? 'guideLine' : k)
+    toggle.checked = cfg[k]
+    toggle.onchange = () => {
+      cfg[k] = toggle.checked
       applyControls()
     }
   }
@@ -353,8 +363,8 @@ bind(
       'guide',
       'Hướng dẫn',
       `
- <p><strong>Máy tính</strong> · Lái xe bằng WASD, xoay pháo bằng phím mũi tên hoặc chuột. Trong sân tập, giữ Space, phím mũi tên hoặc chuột trái để bắn bia. Nhấn Esc để mở menu.</p>
- <p><strong>Điện thoại</strong> · Xoay ngang để chơi. Cần trái di chuyển, cần phải ngắm. Xe tự bắn cả khi thả tay.</p>
+ <p><strong>Máy tính</strong> · WASD để lái, chuột hoặc mũi tên để ngắm. Giữ Shift + ← / → để chỉnh góc nhỏ. Bắn tập bằng Space, mũi tên hoặc chuột trái. Esc mở menu.</p>
+ <p><strong>Điện thoại</strong> · Xoay ngang để chơi. Cần trái để lái. Kéo cần phải hoặc chạm vào mục tiêu để ngắm. Trong trận, xe tự bắn.</p>
  <p><strong>Môi trường & Seed</strong> · 6 môi trường có hiệu ứng riêng (Băng giảm tốc, Đêm cần đèn pha, Đầm lầy giảm hồi chiêu, Núi lửa tăng sát thương, Hẻm đá đạn nhanh hơn). Nhập Seed bất kỳ để tạo hoặc chia sẻ cùng một địa hình.</p>
  <p><strong>Battle Royale (2–10 người)</strong> · Trong sân tập, kéo cần ngắm để bắn bia. Vòng bo thu chậm hơn và có 30% khả năng lệch tâm. Bấm Q dùng kỹ năng, 1–3 chọn thẻ tím. Kiện thả dù tồn tại vĩnh viễn đến khi được nhặt.</p>
  <p><strong>Chơi cùng bạn</strong> · Tạo phòng rồi chia sẻ mã, link hoặc quét QR. Trong co-op, bấm V hoặc biểu tượng ăng-ten để gọi hỗ trợ.</p>
@@ -673,20 +683,18 @@ function startLoop() {
       return
     const dt = Math.min(0.1, Math.max(0, (now - lastLoopAt) / 1000))
     lastLoopAt = now
+    input(dt)
     if (local && s.run) {
       simAccum += dt
       let steps = 0
       while (simAccum >= 1 / 30 && steps < 4) {
-        input()
         tick(local)
         simAccum -= 1 / 30
         steps++
       }
       if (steps) updateHUD()
-    } else {
-      input()
     }
-    if (loaded) draw(c, s, id, cfg.fx, cfg.zoom)
+    if (loaded) draw(c, s, id, cfg.fx, cfg.zoom, aim)
     fpsFrames++
     if (now - fpsAt >= 500) {
       const fps = Math.round((fpsFrames * 1000) / (now - fpsAt))
@@ -1187,11 +1195,16 @@ function resetInput() {
   for (const pad of [$('move'), $('aim')]) {
     if (pad.pointer != null && pad.hasPointerCapture(pad.pointer))
       pad.releasePointerCapture(pad.pointer)
-    pad.firstChild.style.transform = ''
+    centerPad(pad)
   }
-
+  if (fieldPointer != null && c.hasPointerCapture(fieldPointer))
+    c.releasePointerCapture(fieldPointer)
+  cursor = fieldPointer = null
+  trimMode = false
+  arrowChangeAt = practiceTapUntil = pulseUntil = 0
+  aim.reset()
+  aim.directional = false
   x = y = 0
-  a = null
   firing = false
   keys.clear()
   lastAim = -Infinity
@@ -1603,30 +1616,72 @@ function updateHUD() {
 function render() {
   if (!s || $('battle').hidden) return
   updateHUD()
-  if (loaded && !raf && !rotate.open) draw(c, s, id, cfg.fx, cfg.zoom)
+  if (loaded && !raf && !rotate.open) draw(c, s, id, cfg.fx, cfg.zoom, aim)
   if ((s.run || s.warmup) && !s.pause && !s.pick && !s.end && !document.hidden)
     startLoop()
   else stopLoop()
 }
 
+const key = (k) => +keys.has(k)
+const arrows = () => [
+  key('ArrowRight') - key('ArrowLeft'),
+  key('ArrowDown') - key('ArrowUp'),
+]
 let lastAim = -Infinity,
   lastX,
   lastY,
   lastFire
-function input() {
-  if (!s || (!s.run && !s.warmup) || s.pause || s.pick || view) return
-  const key = (k) => +keys.has(k),
-    dx = key('ArrowRight') - key('ArrowLeft'),
-    dy = key('ArrowDown') - key('ArrowUp')
-  if (dx || dy) a = Math.atan2(dy, dx)
+let fieldPointer = null,
+  cursor = null,
+  trimMode = false,
+  arrowChangeAt = 0
+let practiceTapUntil = 0,
+  pulseUntil = 0
+
+function canAim() {
+  return (s?.run || s?.warmup) && !s.pause && !s.pick && !view && !rotate.open
+}
+function tap() {
+  if (s.warmup) practiceTapUntil = performance.now() + 240
+}
+function keyAim() {
+  const [dx, dy] = arrows()
+  if (!dx && !dy) return
+  cursor = null
+  aim.directional = true
+  if (!trimMode) aim.point(Math.atan2(dy, dx))
+}
+
+function input(dt) {
+  if (!canAim()) return
+  const now = performance.now()
+  const [dx, dy] = arrows()
+  const me = s.players.find((p) => p.id === id)
+  if (!me?.h) return
+  if (dx || dy) {
+    // Let the two keys of a diagonal go a few milliseconds apart.
+    if (now >= arrowChangeAt) keyAim()
+  } else if (cursor) {
+    const angle = direction(me, cursor)
+    if (angle != null) aim.point(angle)
+  }
+  aim.advance(me.a, dt, cfg.sensitivity / 100, trimMode ? dx : 0)
+  // A quick touch can start and finish between two frames. Keep one practice
+  // shot queued until the gun has reached its new heading.
+  if (now < practiceTapUntil && aim.aligned) {
+    // Cover at least one 30 Hz server tick even for an instantaneous tap.
+    pulseUntil = now + 55
+    practiceTapUntil = 0
+  }
+  const held = firing || !!dx || !!dy || key('Space') > 0
+  const yaw = aim.yaw
   const data = {
     x: x || key('KeyD') - key('KeyA'),
     y: y || key('KeyS') - key('KeyW'),
-    a,
-    fire: firing || !!dx || !!dy || key('Space') > 0,
+    a: yaw == null ? null : Math.round(yaw * 1000) / 1000,
+    fire: now < pulseUntil || (held && now >= practiceTapUntil),
   }
   // Coalesce high-refresh pointer movement; key releases always go through.
-  const now = performance.now()
   if (
     !local &&
     now - lastAim < 27 &&
@@ -1635,7 +1690,7 @@ function input() {
     data.fire === lastFire
   )
     return
-  let str = JSON.stringify(data)
+  const str = JSON.stringify(data)
   if (str !== prev) {
     lastAim = now
     lastX = data.x
@@ -1677,8 +1732,27 @@ onkeydown = (e) => {
   }
   if (/Arrow|Space/.test(e.code)) e.preventDefault()
   keys.add(e.code)
+  if (!e.repeat && canAim() && /Arrow|Space/.test(e.code)) {
+    if (e.code !== 'Space') {
+      trimMode = e.shiftKey && /Left|Right/.test(e.code)
+      arrowChangeAt = 0
+      keyAim()
+      if (trimMode) {
+        // Even a very short keypress between two renders nudges the gun.
+        const me = s.players.find((p) => p.id === id)
+        if (me?.h) aim.advance(me.a, 1 / 48, cfg.sensitivity / 100, arrows()[0])
+      }
+    }
+    tap()
+  }
 }
-onkeyup = (e) => keys.delete(e.code)
+onkeyup = (e) => {
+  keys.delete(e.code)
+  if (e.code.startsWith('Arrow')) {
+    if (!arrows().some(Boolean)) trimMode = false
+    arrowChangeAt = performance.now() + 42
+  }
+}
 onblur = () => {
   resetInput()
   if (s?.run || s?.warmup) send({})
@@ -1693,53 +1767,121 @@ document.onvisibilitychange = () => {
     startLoop()
   }
 }
-c.onpointermove = (e) => {
-  if ((s?.run || s?.warmup) && e.pointerType !== 'touch') {
-    const me = s.players.find((t) => t.id === id)
-    if (me) a = direction(c, me, e)
+function trackPointer(e) {
+  if (!canAim() || $('aim').pointer != null) return
+  if (
+    fieldPointer != null
+      ? fieldPointer !== e.pointerId
+      : e.pointerType === 'touch'
+  )
+    return
+  const r = c.getBoundingClientRect()
+  if (!r.width || !r.height) return
+  cursor = {
+    x: (e.clientX - r.left) / r.width,
+    y: (e.clientY - r.top) / r.height,
   }
+  aim.directional = e.pointerType === 'touch'
+  const me = s.players.find((p) => p.id === id)
+  const angle = me && direction(me, cursor)
+  if (angle != null) aim.point(angle)
 }
+c.onpointermove = trackPointer
 c.onpointerdown = (e) => {
-  if ((s?.run || s?.warmup) && e.pointerType !== 'touch') {
-    firing = true
-    c.onpointermove(e)
+  if (
+    !canAim() ||
+    e.button !== 0 ||
+    fieldPointer != null ||
+    $('aim').pointer != null
+  )
+    return
+  fieldPointer = e.pointerId
+  c.setPointerCapture(fieldPointer)
+  trackPointer(e)
+  firing = true
+  tap()
+}
+c.onpointerleave = () => {
+  if (fieldPointer == null) cursor = null
+}
+c.onpointerup =
+  c.onpointercancel =
+  c.onlostpointercapture =
+    (e) => {
+      if (e.pointerId !== fieldPointer) return
+      fieldPointer = null
+      firing = false
+      if (e.pointerType !== 'mouse' || e.type === 'pointercancel') cursor = null
+      if (e.type === 'pointercancel') practiceTapUntil = 0
+    }
+
+function centerPad(pad) {
+  pad.pointer = null
+  pad.firstElementChild.style.transform = ''
+  pad.classList.remove('engaged')
+  if (pad.id === 'move') x = y = 0
+  else {
+    aim.stickActive = false
+    firing = false
   }
 }
-window.addEventListener('pointerup', (e) => {
-  if (e.pointerType !== 'touch') firing = false
-})
-
-for (let pad of [$('move'), $('aim')]) {
+for (const pad of [$('move'), $('aim')]) {
   pad.onpointerdown = (e) => {
+    if (
+      !canAim() ||
+      e.button !== 0 ||
+      pad.pointer != null ||
+      (pad.id === 'aim' && fieldPointer != null)
+    )
+      return
     pad.pointer = e.pointerId
     pad.setPointerCapture(e.pointerId)
+    pad.bounds = pad.getBoundingClientRect()
+    if (pad.id === 'aim') {
+      cursor = null
+      aim.directional = true
+    }
     pad.onpointermove(e)
-    if (pad.id === 'aim') firing = true
   }
   pad.onpointermove = (e) => {
-    if (!pad.hasPointerCapture(e.pointerId)) return
-    let r = pad.getBoundingClientRect(),
+    if (pad.pointer !== e.pointerId) return
+    const r = pad.bounds,
       dx = e.clientX - r.left - r.width / 2,
       dy = e.clientY - r.top - r.height / 2,
       d = Math.hypot(dx, dy),
-      q = Math.min(1, (r.width * 0.3) / d)
-    pad.firstChild.style.transform =
-      'translate(' + dx * q + 'px,' + dy * q + 'px)'
+      q = Math.min(1, (r.width * 0.29) / Math.max(d, 1))
+    pad.firstElementChild.style.transform =
+      'translate3d(' + dx * q + 'px,' + dy * q + 'px,0)'
     if (pad.id === 'move') {
       x = Math.abs(dx) > Math.max(6, d * 0.38) ? Math.sign(dx) : 0
       y = Math.abs(dy) > Math.max(6, d * 0.38) ? Math.sign(dy) : 0
-    } else if (d > 5) a = Math.atan2(dy, dx)
+    } else {
+      aim.stick(dx, dy, r.width)
+      // Landing a thumb on the centre should not shoot in the old direction.
+      if (aim.stickActive && !firing) {
+        firing = true
+        tap()
+      }
+      pad.classList.toggle('engaged', aim.stickActive)
+      if (aim.stickActive)
+        pad.style.setProperty('--heading', aim.target + 'rad')
+    }
   }
-  pad.onlostpointercapture = () => {
-    pad.pointer = undefined
-    pad.firstChild.style.transform = ''
-    if (pad.id === 'move') x = y = 0
-    if (pad.id === 'aim') firing = false
-  }
+  pad.onpointerup =
+    pad.onpointercancel =
+    pad.onlostpointercapture =
+      (e) => {
+        if (pad.pointer !== e.pointerId) return
+        if (pad.id === 'aim') {
+          if (e.type === 'pointerup' && !firing && canAim()) tap()
+          if (e.type === 'pointercancel') practiceTapUntil = 0
+        }
+        centerPad(pad)
+      }
 }
 
 onresize = () => {
-  if (s && loaded && !rotate.open) draw(c, s, id, cfg.fx, cfg.zoom)
+  if (s && loaded && !rotate.open) draw(c, s, id, cfg.fx, cfg.zoom, aim)
 }
 const room = new URLSearchParams(location.search).get('room')?.toUpperCase()
 const savedSeat = readSeat('sessionStorage')

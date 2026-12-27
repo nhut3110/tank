@@ -52,6 +52,8 @@ const { chromium } = require('playwright-core'),
     await shot(p, 'home')
     await p.click('#settings')
     await p.fill('#nickname', 'Pilot 1')
+    await p.fill('#set-sensitivity', '115')
+    await p.uncheck('#guideLine')
     await p.waitForFunction(() => {
       if (!window.audioMeter) return false
       const samples = new Float32Array(audioMeter.fftSize)
@@ -85,6 +87,11 @@ const { chromium } = require('playwright-core'),
     await p.evaluate(() => navigator.serviceWorker.ready.then(() => true))
     await p.context().setOffline(true)
     await p.reload()
+    await p.click('#settings')
+    assert.equal(await p.inputValue('#set-sensitivity'), '115')
+    assert.equal(await p.isChecked('#guideLine'), false)
+    await p.check('#guideLine')
+    await p.click('#ok')
     await p.click('#solo')
     await p.click('[data-key=mode][data-v="1"]')
     await p.click('[data-key=map][data-v="2"]')

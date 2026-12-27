@@ -560,3 +560,74 @@ test('BR steering helps a tank enter a narrow lane and stops at its wall', () =>
   assert.ok(a.x >= 7.4 && a.x <= 7.63)
   assert.ok(a.y >= 5.37 && a.y <= 5.63)
 })
+
+import { TurretAim, screenAngle, worldAngle, wrap } from './public/aim.mjs'
+
+test('aim projection keeps diagonal sights aligned with the flight path', () => {
+  for (let i = -180; i <= 180; i++) {
+    const angle = (i * Math.PI) / 180
+    const yaw = worldAngle(angle)
+    assert.ok(Math.abs(wrap(angle - screenAngle(yaw))) < 1e-10)
+    assert.ok(
+      Math.abs(
+        wrap(angle - Math.atan2(56 * Math.sin(yaw), 64 * Math.cos(yaw))),
+      ) < 1e-10,
+    )
+  }
+})
+
+test('the barrel takes the shortest arc and settles on slow and fast displays', () => {
+  const rad = Math.PI / 180
+  for (const fps of [30, 60, 90, 120, 144, 240]) {
+    const aim = new TurretAim()
+    aim.point(-170 * rad)
+    let delta = 20 * rad
+    for (let i = 0; i < fps / 3; i++) {
+      aim.advance(worldAngle(170 * rad), 1 / fps, 1)
+      const next = wrap(aim.target - aim.angle)
+      assert.ok(next >= 0 && next <= delta)
+      delta = next
+    }
+    assert.equal(delta, 0)
+    aim.reset()
+    aim.point(Math.PI)
+    for (let i = 0; i < Math.ceil(fps * 0.15); i++) aim.advance(0, 1 / fps, 1)
+    assert.ok(aim.aligned)
+  }
+})
+
+test('stick rejects thumb jitter, holds its direction and resets between games', () => {
+  for (const size of [72, 112, 165]) {
+    const aim = new TurretAim()
+    aim.stick(3, 4, size)
+    assert.equal(aim.target, null)
+    aim.stick(0, -size * 0.3, size)
+    assert.equal(aim.target, -Math.PI / 2)
+    aim.stick(-3, 3, size)
+    assert.ok(!aim.stickActive)
+    assert.equal(aim.target, -Math.PI / 2)
+    aim.stick(size / 4, size / 4, size)
+    assert.equal(aim.target, Math.PI / 4)
+    aim.reset()
+    assert.equal(aim.yaw, null)
+    assert.equal(aim.target, null)
+  }
+})
+
+test('precision steering is time-based and sensitivity changes response, not destination', () => {
+  const slow = new TurretAim(),
+    fast = new TurretAim()
+  for (const aim of [slow, fast]) aim.point(Math.PI / 2)
+  slow.advance(0, 1 / 60, 0.5)
+  fast.advance(0, 1 / 60, 1.6)
+  assert.ok(fast.angle > slow.angle)
+  for (let i = 0; i < 60; i++) {
+    slow.advance(0, 1 / 60, 0.5)
+    fast.advance(0, 1 / 60, 1.6)
+  }
+  assert.equal(fast.yaw, slow.yaw)
+  for (let i = 0; i < 30; i++) slow.advance(0, 1 / 60, 1, -1)
+  for (let i = 0; i < 72; i++) fast.advance(0, 1 / 144, 1, -1)
+  assert.ok(Math.abs(fast.angle - slow.angle) < 1e-10)
+  assert.ok(Math.abs(fast.angle - (Math.PI / 2 - 0.825)) < 1e-10)
+})

@@ -1,4 +1,5 @@
 import { landscape, fleet, ARENA_W, ARENA_H } from './royale.mjs'
+import { screenAngle, tileWidth as X, tileHeight as Y } from './aim.mjs'
 import { terrain } from './core.mjs'
 import { biome, BR_CENTER, makeRng } from './world.mjs'
 
@@ -12,8 +13,6 @@ const grounds = ['pine', 'mesa', 'ice'].map(load),
   outposts = load('outposts'),
   props = load('objects')
 const tau = Math.PI * 2,
-  X = 64,
-  Y = 56,
   W = 21 * X,
   H = 13 * Y,
   BW = ARENA_W * X,
@@ -812,8 +811,11 @@ function getTankState(t, dt, s, alpha) {
   return st
 }
 
-function tank(g, t, own, s, effects, dt, alpha) {
+function tank(g, t, own, s, effects, dt, alpha, aim) {
   const st = getTankState(t, dt, s, alpha)
+  // Show our local input before the next 30 Hz snapshot arrives. No mutation
+  // of the simulation, so the same world yaw can be sent to the server.
+  if (own) st.a = aim?.yaw ?? st.a
   const x = st.vx * X,
     y = st.vy * Y
   if (!inView(x, y, 160)) return st
@@ -880,7 +882,7 @@ function tank(g, t, own, s, effects, dt, alpha) {
   g.drawImage(hulls[i], -width / 2, -width / 2, width, width)
   g.restore()
   g.save()
-  g.rotate(st.a + Math.PI / 2)
+  g.rotate(screenAngle(st.a) + Math.PI / 2)
   const recoil = st.recoil * st.recoil * (effects ? 7.5 : 2.5)
   if (shadowSprite)
     g.drawImage(
@@ -891,9 +893,15 @@ function tank(g, t, own, s, effects, dt, alpha) {
       width * 0.72,
     )
   g.drawImage(guns[i], -width / 2, -width / 2 + recoil, width, width)
-  if (!dropP && (t.lock || own)) {
+  if (!dropP && (t.lock || (own && aim?.guide !== false))) {
     const aimImg = t.lock ? aimLock : aimOwn
     if (aimImg) g.drawImage(aimImg, -4, -162)
+    if (own && aim?.directional) {
+      // Compact, high-contrast sight for sticks and keyboard, outside the hull.
+      circle(g, 0, -146, 7, null, '#091d24bb', 3.5)
+      circle(g, 0, -146, 7, null, '#ffeb9c', 1.8)
+      circle(g, 0, -146, 1.7, '#fff6ca')
+    }
   }
   if (st.muzzle > 0) {
     const m = st.muzzle
@@ -998,7 +1006,7 @@ function ordnance(g, s, id, effects, alpha) {
     if (!inView(bx, by, 48)) continue
     g.save()
     g.translate(bx, by)
-    g.rotate(b.a)
+    g.rotate(screenAngle(b.a))
     const foe = b.bot || (s.mode === 2 && b.owner !== id),
       col = foe ? '#ff4015' : '#ffb317'
     const stImg = foe ? streakFoe : streakAlly
@@ -1152,7 +1160,7 @@ function nightOverlay(g, s, me, meState) {
       const len = (isBlind ? 4.2 : 6.2) * X
       const cx = (ox + mx) * sx,
         cy = (oy + my) * sy,
-        ang = meState.a
+        ang = screenAngle(meState.a)
       lightCtx.save()
       lightCtx.translate(cx, cy)
       lightCtx.rotate(ang)
@@ -1187,7 +1195,7 @@ function nightOverlay(g, s, me, meState) {
         len = (isBlind ? 4.2 : 6.2) * X
       g.save()
       g.translate(mx, my)
-      g.rotate(meState.a)
+      g.rotate(screenAngle(meState.a))
       g.fillStyle = `rgba(255, 245, 200, ${(0.11 * (1 - lit)).toFixed(3)})`
       g.beginPath()
       g.moveTo(0, 0)
@@ -1445,7 +1453,7 @@ function trail(g, s) {
   }
 }
 
-export function draw(c, s, id, effects, zoom = 100) {
+export function draw(c, s, id, effects, zoom = 100, aim) {
   const now = performance.now()
   const dt = lastNow ? clamp((now - lastNow) / 1000, 0.001, 0.1) : 1 / 60
   lastNow = now
@@ -1577,7 +1585,7 @@ export function draw(c, s, id, effects, zoom = 100) {
     }
   let meState = null
   // Update own tank first so headlight position/angle is exact when culling night enemies.
-  if (me?.h) meState = tank(g, me, true, s, effects, dt, alpha)
+  if (me?.h) meState = tank(g, me, true, s, effects, dt, alpha, aim)
   for (let i = 0; i < s.bots.length; i++) {
     const b = s.bots[i]
     if (b.h && canSeeInNight(s, me, meState, b))
@@ -1637,10 +1645,11 @@ export function draw(c, s, id, effects, zoom = 100) {
   }
 }
 
-export function direction(c, p, e) {
-  const r = c.getBoundingClientRect()
-  return Math.atan2(
-    (((e.clientY - r.top) * height) / r.height - oy) / Y - p.y,
-    (((e.clientX - r.left) * width) / r.width - ox) / X - p.x,
-  )
+// Recompute against the displayed hull and camera, even if the pointer
+// stays still while driving. Ignore tiny movements directly over the pivot.
+export function direction(p, point) {
+  const st = tankFX.get('p' + p.id)
+  const dx = point.x * width - ox - (st?.vx ?? p.x) * X
+  const dy = point.y * height - oy - (st?.vy ?? p.y) * Y
+  return dx * dx + dy * dy < 18 * 18 ? null : Math.atan2(dy, dx)
 }
